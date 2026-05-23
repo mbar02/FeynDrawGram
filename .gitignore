@@ -1,1 +1,10 @@
 .DS_Store
+
+# Compiled TypeScript output (regenerated with `tsc`)
+webapp/js/
+
+# Code generated from config/menu.yaml (regenerated with `npm run codegen`)
+webapp/ts/generated/
+
+# Node dependencies (build toolchain)
+node_modules/
