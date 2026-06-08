@@ -1,0 +1,22 @@
+/* =============================================================================
+ * main.css — Single CSS entry point
+ * -----------------------------------------------------------------------------
+ * index.html links ONLY this file. The @import order matters:
+ *   1. tokens     — variables must exist before everything else
+ *   2. reset      — normalize the browser
+ *   3. layout     — shell structure
+ *   4. components — styling of individual pieces
+ *   5. responsive — mobile overrides, last so they "win"
+ * ========================================================================== */
+
+@import "tokens.css";
+@import "reset.css";
+@import "layout.css";
+
+@import "components/menubar.css";
+@import "components/toolbar.css";
+@import "components/canvas.css";
+@import "components/sidepanel.css";
+@import "components/statusbar.css";
+
+@import "responsive.css";

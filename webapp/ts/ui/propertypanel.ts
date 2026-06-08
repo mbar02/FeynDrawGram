@@ -1,0 +1,621 @@
+/* =============================================================================
+ * ui/propertypanel.ts — Contextual property editor (multi-selection aware)
+ * -----------------------------------------------------------------------------
+ * Renders editable controls for the current selection, driven by the single
+ * source of truth SCHEMA (ts/core/objects.ts). Only fields marked
+ * editable:true are shown.
+ *
+ * Multi-selection rules:
+ *   1. WHICH controls are shown = the INTERSECTION across the selected objects'
+ *      types: a control appears only if EVERY selected type declares an
+ *      editable field with the same KEY and the same field TYPE.
+ *   2. WHICH value is shown in a shared control:
+ *        - all objects agree -> show that value;
+ *        - they differ       -> show the control EMPTY ("mixed").
+ *   3. Editing a control applies the new value to ALL selected objects, even
+ *      from the empty/mixed state.
+ *
+ * The panel is engine-agnostic: it works against a SelectionModel so it can be
+ * wired to a stub now and the real Rust->WASM engine later.
+ * ========================================================================== */
+
+import type { FieldDef } from "../core/schema.js";
+import { SCHEMA, type ObjectType } from "../core/objects.js";
+import { presetsFor } from "../core/presets.js";
+import type { ToolId } from "../types.js";
+import type { ToolPresets } from "./tool-presets.js";
+import type { Color } from "../core/color.js";
+import type { Point } from "../core/geometry.js";
+import type {
+  CurveMarker,
+  Curvature,
+  EdgeRef,
+  Filling,
+  GlyphShape,
+  LineType,
+  Multiplicity,
+  Pattern,
+  Stroke,
+} from "../core/values.js";
+import { createStrokeEditor } from "./composites/stroke-editor.js";
+import { createFillingEditor } from "./composites/filling-editor.js";
+import { createPatternEditor } from "./composites/pattern-editor.js";
+import { createLineTypeEditor } from "./composites/line-type-editor.js";
+import { createCurvatureEditor } from "./composites/curvature-editor.js";
+import { createMultiplicityEditor } from "./composites/multiplicity-editor.js";
+import { createMarkersEditor } from "./composites/markers-editor.js";
+import { createEdgesEditor } from "./composites/edges-editor.js";
+import { createGlyphShapeEditor } from "./composites/glyph-shape-editor.js";
+import { createColorEditor } from "./composites/color-editor.js";
+
+/**
+ * Side-channel of context the panel passes to composite editors that need to
+ * look beyond the selection (e.g. the EdgesEditor needs the list of available
+ * edge ids in the scene). The owner of the panel injects this when it knows.
+ */
+export interface PanelContext {
+  availableEdgeIds(): ReadonlyArray<string>;
+}
+
+/**
+ * A property value as exchanged with the selection model.
+ *
+ * Flat scalars (string/number/boolean/Color/Point) have inline editors. The
+ * COMPOSITE values (Stroke, Filling, …) are part of the model already, but
+ * their dedicated editors are not built yet: for now the panel shows a
+ * read-only placeholder for them. They are listed here so the types line up
+ * end to end.
+ */
+export type PropValue =
+  | string
+  | number
+  | boolean
+  | Color
+  | Point
+  | Stroke
+  | Filling
+  | Pattern
+  | LineType
+  | Multiplicity
+  | Curvature
+  | GlyphShape
+  | ReadonlyArray<CurveMarker>
+  | ReadonlyArray<EdgeRef>;
+
+/** A selected object as seen by the panel. */
+export interface SelectedObject {
+  id: string;
+  type: ObjectType;
+  /** Current property values, keyed by field name. */
+  props: Record<string, PropValue>;
+}
+
+/** Abstraction over the selection and how to mutate it. */
+export interface SelectionModel {
+  getSelection(): SelectedObject[];
+  applyProperty(objectIds: string[], fieldKey: string, value: PropValue): void;
+  onSelectionChange(handler: () => void): () => void;
+}
+
+/** Sentinel meaning "values differ across the selection" (empty control). */
+const MIXED = Symbol("mixed");
+type CellValue = PropValue | typeof MIXED | undefined;
+
+/** A field together with its key, as produced by the intersection. */
+interface KeyedField {
+  key: string;
+  def: FieldDef;
+}
+
+export class PropertyPanel {
+  /**
+   * Active tool id. The preset bar shown at the top of the panel reflects
+   * the presets available for THIS tool. Updated externally via
+   * `setTool`; on construction it's `"select"` (no presets).
+   */
+  private currentTool: ToolId = "select";
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly model: SelectionModel,
+    private readonly toolPresets: ToolPresets,
+    private readonly context: PanelContext = { availableEdgeIds: () => [] },
+  ) {
+    this.model.onSelectionChange(() => this.render());
+    // The preset bar tracks the active preset for the current tool — when
+    // it changes (e.g. another component sets a preset programmatically),
+    // the panel re-renders so the dropdown reflects the new value.
+    this.toolPresets.subscribe(() => this.render());
+    this.render();
+  }
+
+  /** Updates the active tool and re-renders so the preset bar follows. */
+  setTool(tool: ToolId): void {
+    if (tool === this.currentTool) return;
+    this.currentTool = tool;
+    this.render();
+  }
+
+  /** Rebuilds the panel for the current selection. */
+  render(): void {
+    const selection = this.model.getSelection();
+    this.container.innerHTML = "";
+
+    // Preset bar at the top, when the current tool has presets — even
+    // with no selection or a heterogeneous one, so the user can pick a
+    // preset before drawing.
+    const bar = this.buildPresetBar();
+    if (bar !== null) this.container.appendChild(bar);
+
+    if (selection.length === 0) {
+      this.container.appendChild(emptyState("No object selected."));
+      return;
+    }
+
+    const fields = intersectFields(selection.map((o) => o.type));
+    if (fields.length === 0) {
+      this.container.appendChild(
+        emptyState("Selected objects share no editable properties."),
+      );
+      return;
+    }
+
+    for (const field of fields) {
+      const value = sharedValue(selection, field.key);
+      this.container.appendChild(this.renderRow(field, value, selection));
+    }
+  }
+
+  /**
+   * Builds the preset dropdown for the current tool, or returns null if
+   * the tool has no presets (Select tool included). Selecting a preset:
+   *   (a) stores it as the active preset for that tool, so subsequent
+   *       create-* calls from the tool's handler apply it;
+   *   (b) if the current selection is non-empty and every selected
+   *       object's type matches the tool's type, applies the preset's
+   *       `values` to ALL selected objects as one patch per field.
+   *
+   * Building the bar uses `presetsFor(tool)` which is empty for tools
+   * without presets — in that case we skip the bar entirely so the
+   * panel stays compact.
+   */
+  private buildPresetBar(): HTMLElement | null {
+    if (this.currentTool === "select") return null;
+    const tool = this.currentTool;
+    const presets = presetsFor(tool);
+    if (presets.length === 0) return null;
+
+    const wrap = document.createElement("div");
+    wrap.className = "fdg-prop-row fdg-preset-bar";
+
+    const label = document.createElement("span");
+    label.className = "fdg-prop-row__label";
+    label.textContent = `Preset (${tool})`;
+
+    const select = document.createElement("select");
+    // First entry is the explicit "no preset" — selecting it clears the
+    // active preset for the tool but does NOT touch the current selection.
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "— none —";
+    select.appendChild(none);
+    for (let i = 0; i < presets.length; i++) {
+      const p = presets[i]!;
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = p.label;
+      select.appendChild(opt);
+    }
+
+    // Sync the dropdown with the active preset.
+    const active = this.toolPresets.getForTool(tool);
+    select.value =
+      active === null ? "" : String(presets.findIndex((p) => p === active));
+
+    select.addEventListener("change", () => {
+      const idx = select.value === "" ? -1 : parseInt(select.value, 10);
+      const preset = idx >= 0 ? (presets[idx] ?? null) : null;
+      this.toolPresets.set(tool, preset);
+
+      // Apply to current selection if compatible AND a real preset is set.
+      if (preset === null) return;
+      const sel = this.model.getSelection();
+      if (sel.length === 0) return;
+      if (!sel.every((o) => o.type === tool)) return;
+      // Apply each field of the preset's `values` as a single-field patch
+      // per object. Reuses the SelectionModel's batched apply path so the
+      // engine receives one update_* call per (object, field) pair.
+      const ids = sel.map((o) => o.id);
+      const values = preset.values as Record<string, PropValue>;
+      for (const [k, v] of Object.entries(values)) {
+        this.model.applyProperty(ids, k, v);
+      }
+    });
+
+    wrap.appendChild(label);
+    wrap.appendChild(select);
+    return wrap;
+  }
+
+  /** Builds a single label + control row. */
+  private renderRow(
+    field: KeyedField,
+    value: CellValue,
+    selection: SelectedObject[],
+  ): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "fdg-prop-row";
+
+    const label = document.createElement("span");
+    label.className = "fdg-prop-row__label";
+    label.textContent = field.def.label ?? field.key;
+
+    const controlWrap = document.createElement("span");
+    controlWrap.className = "fdg-prop-row__control";
+
+    // Composite fields get a dedicated editor that emits the FULL composite
+    // value on change; we forward it to applyProperty as a single-field patch.
+    const composite = this.buildCompositeEditor(field, value, selection);
+    if (composite !== null) {
+      controlWrap.appendChild(composite);
+      row.append(label, controlWrap);
+      return row;
+    }
+
+    // Flat scalar fields: build a single input, read it via readInput on
+    // change, send to applyProperty. The "mixed" empty state for the shared
+    // value clears the moment the user touches the control.
+    const input = buildInput(field.def, value);
+    controlWrap.appendChild(input);
+    if (value === MIXED) input.classList.add("is-mixed");
+    input.addEventListener("change", () => {
+      const v = readInput(field.def, input);
+      if (v === undefined) return;
+      input.classList.remove("is-mixed");
+      this.model.applyProperty(
+        selection.map((o) => o.id),
+        field.key,
+        v,
+      );
+    });
+
+    row.append(label, controlWrap);
+    return row;
+  }
+
+  /**
+   * Returns the DOM element of a composite editor for this field, or null
+   * when the field is a flat scalar (handled by buildInput). Wires the
+   * editor's onChange to applyProperty so a change anywhere inside the
+   * composite is committed to the engine as a single-field patch.
+   */
+  private buildCompositeEditor(
+    field: KeyedField,
+    value: CellValue,
+    selection: SelectedObject[],
+  ): HTMLElement | null {
+    const apply = (v: PropValue): void => {
+      this.model.applyProperty(
+        selection.map((o) => o.id),
+        field.key,
+        v,
+      );
+    };
+    // When the selection is MIXED for a composite we don't seed the editor
+    // with any particular value — we use the field's declared default if any,
+    // or the engine-side sensible default otherwise. Editing then commits the
+    // chosen value to ALL selected objects (just like for flat scalars).
+    const seed = <T>(fallback: T): T =>
+      value === undefined || value === MIXED ? fallback : (value as T);
+
+    switch (field.def.type) {
+      case "color": {
+        // The flat "color" field is edited by the same custom RGBA popover
+        // picker the composites use — so alpha, palette, code entry and the
+        // eyedropper are available everywhere a color is edited.
+        const ed = createColorEditor(
+          seed<Color>(field.def.default ?? { r: 0, g: 0, b: 0, a: 1 }),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "stroke": {
+        const ed = createStrokeEditor(
+          seed<Stroke>(field.def.default ?? { kind: "none" }),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "filling": {
+        const ed = createFillingEditor(
+          seed<Filling>(field.def.default ?? { kind: "none" }),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "pattern": {
+        const ed = createPatternEditor(
+          seed<Pattern>(
+            field.def.default ?? {
+              kind: "checkerboard",
+              background: { r: 255, g: 255, b: 255, a: 1 },
+              color: { r: 0, g: 0, b: 0, a: 1 },
+              size: 6,
+              spacing: 6,
+              angle: 0,
+            },
+          ),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "lineType": {
+        const ed = createLineTypeEditor(
+          seed<LineType>(field.def.default ?? { kind: "straight" }),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "curvature": {
+        const ed = createCurvatureEditor(
+          seed<Curvature>(field.def.default ?? { kind: "arc", sagitta: 0 }),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "multiplicity": {
+        const ed = createMultiplicityEditor(
+          seed<Multiplicity>(field.def.default ?? { kind: "single" }),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "markers": {
+        const ed = createMarkersEditor(
+          seed<ReadonlyArray<CurveMarker>>(field.def.default ?? []),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "edges": {
+        const ed = createEdgesEditor(
+          seed<ReadonlyArray<EdgeRef>>(field.def.default ?? []),
+          { availableEdgeIds: this.context.availableEdgeIds() },
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      case "glyphShape": {
+        const ed = createGlyphShapeEditor(
+          seed<GlyphShape>(
+            field.def.default ?? { kind: "ellipse", rx: 8, ry: 8 },
+          ),
+        );
+        ed.onChange((v) => apply(v));
+        return ed.element;
+      }
+      default:
+        return null;
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pure helpers (exported for testing)                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Returns the editable fields common to ALL given types: same key AND same
+ * field type. Order follows the first type's schema for stability.
+ */
+export function intersectFields(types: ObjectType[]): KeyedField[] {
+  if (types.length === 0) return [];
+
+  const editableMaps = types.map((t) => {
+    const out = new Map<string, FieldDef>();
+    for (const [key, def] of Object.entries(SCHEMA[t])) {
+      if (def.editable) out.set(key, def);
+    }
+    return out;
+  });
+
+  const [first, ...rest] = editableMaps;
+  const result: KeyedField[] = [];
+  for (const [key, def] of first) {
+    const sharedByAll = rest.every((m) => m.get(key)?.type === def.type);
+    if (sharedByAll) result.push({ key, def });
+  }
+  return result;
+}
+
+/**
+ * Returns the shared value of a field across the selection, MIXED if the
+ * objects disagree, or undefined if none expose it.
+ */
+export function sharedValue(
+  selection: SelectedObject[],
+  fieldKey: string,
+): CellValue {
+  let acc: PropValue | undefined;
+  let seen = false;
+  for (const obj of selection) {
+    const v = obj.props[fieldKey];
+    if (v === undefined) continue;
+    if (!seen) {
+      acc = v;
+      seen = true;
+    } else if (!valuesEqual(acc!, v)) {
+      return MIXED;
+    }
+  }
+  return seen ? acc : undefined;
+}
+
+/**
+ * Equality across the panel's value kinds. Primitives compare by ===; Color
+ * compares channel-wise; composite values (objects/arrays) compare structurally
+ * so two equal-but-distinct values are not reported as "mixed".
+ */
+function valuesEqual(a: PropValue, b: PropValue): boolean {
+  if (isColor(a) && isColor(b)) {
+    return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+  }
+  if (typeof a === "object" && a !== null && typeof b === "object" && b !== null) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  return a === b;
+}
+
+function isColor(v: unknown): v is Color {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    "r" in v &&
+    "g" in v &&
+    "b" in v &&
+    "a" in v
+  );
+}
+
+export { MIXED, isColor };
+
+/* -------------------------------------------------------------------------- */
+/* DOM building (input <-> value)                                            */
+/* -------------------------------------------------------------------------- */
+
+/** Creates the right input/select element for a field + initial value. */
+function buildInput(def: FieldDef, value: CellValue): HTMLElement {
+  const mixed = value === MIXED;
+
+  switch (def.type) {
+    case "select": {
+      const sel = document.createElement("select");
+      if (mixed) {
+        const blank = document.createElement("option");
+        blank.value = "";
+        blank.textContent = "—";
+        blank.selected = true;
+        sel.appendChild(blank);
+      }
+      for (const opt of def.options) {
+        const o = document.createElement("option");
+        o.value = opt.value;
+        o.textContent = opt.label;
+        if (!mixed && value === opt.value) o.selected = true;
+        sel.appendChild(o);
+      }
+      return sel;
+    }
+
+    case "checkbox": {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      if (mixed) cb.indeterminate = true;
+      else cb.checked = Boolean(value);
+      return cb;
+    }
+
+    case "number": {
+      const n = document.createElement("input");
+      n.type = "number";
+      if (def.min !== undefined) n.min = String(def.min);
+      if (def.max !== undefined) n.max = String(def.max);
+      if (def.step !== undefined) n.step = String(def.step);
+      n.value = mixed || value === undefined ? "" : String(value);
+      if (mixed) n.placeholder = "—";
+      return n;
+    }
+
+    // "color" is no longer a flat input: it is routed to the custom RGBA
+    // popover picker via buildCompositeEditor, so it never reaches here.
+
+    // Composite fields: no inline editor yet. Show a read-only placeholder so
+    // the panel does not crash and the row is still visible. A dedicated editor
+    // (e.g. a popover) will replace this when the engine lands.
+    case "stroke":
+    case "filling":
+    case "pattern":
+    case "lineType":
+    case "multiplicity":
+    case "markers":
+    case "edges":
+    case "curvature": {
+      const span = document.createElement("span");
+      span.className = "fdg-prop-composite";
+      span.textContent = mixed ? "—" : compositeSummary(def.type, value);
+      return span;
+    }
+
+    case "point":
+    case "text":
+    default: {
+      const t = document.createElement("input");
+      t.type = "text";
+      t.value = mixed || value === undefined ? "" : String(value);
+      if (mixed) t.placeholder = "—";
+      return t;
+    }
+  }
+}
+
+/** A short human label describing a composite value (read-only, for now). */
+function compositeSummary(type: FieldDef["type"], value: CellValue): string {
+  if (value === undefined || value === MIXED) return "—";
+  if (Array.isArray(value)) {
+    return value.length === 1 ? "1 item" : `${value.length} items`;
+  }
+  if (typeof value === "object" && value !== null && "kind" in value) {
+    return String((value as { kind: unknown }).kind);
+  }
+  return type;
+}
+
+/** Reads a typed value out of an input, or undefined if blank/invalid. */
+function readInput(def: FieldDef, el: HTMLElement): PropValue | undefined {
+  switch (def.type) {
+    case "checkbox":
+      return (el as HTMLInputElement).checked;
+
+    case "number": {
+      const raw = (el as HTMLInputElement).value;
+      if (raw === "") return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : undefined;
+    }
+
+    case "select": {
+      const v = (el as HTMLSelectElement).value;
+      return v === "" ? undefined : v;
+    }
+
+    // "color" is handled by the composite popover picker (buildCompositeEditor),
+    // which commits via its own onChange — readInput is never called for it.
+
+    // Composite fields are not inline-editable yet: nothing to read back.
+    case "stroke":
+    case "filling":
+    case "pattern":
+    case "lineType":
+    case "multiplicity":
+    case "markers":
+    case "edges":
+    case "curvature":
+      return undefined;
+
+    case "point":
+    case "text":
+    default:
+      return (el as HTMLInputElement).value;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Local DOM helpers                                                          */
+/* -------------------------------------------------------------------------- */
+
+function emptyState(text: string): HTMLElement {
+  const p = document.createElement("p");
+  p.className = "fdg-panel-empty";
+  p.textContent = text;
+  return p;
+}

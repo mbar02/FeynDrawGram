@@ -1,0 +1,53 @@
+/* =============================================================================
+ * reset.css — Minimal reset (no external dependencies)
+ * ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--fdg-font-ui);
+  font-size: var(--fdg-fs-md);
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  /* A desktop-like app must not "scroll": disable overscroll/bounce. */
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+ul,
+ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* The app must not allow accidental text selection in the bars.
+   Selectable text (e.g. labels) re-enables user-select locally. */
+.fdg-app {
+  user-select: none;
+}
+
+svg {
+  display: block;
+}

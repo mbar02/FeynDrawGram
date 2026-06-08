@@ -1,0 +1,38 @@
+/* =============================================================================
+ * components/statusbar.css — Bottom status bar
+ * -----------------------------------------------------------------------------
+ * Shows contextual info: mouse coordinates, selected object, zoom, active
+ * tool. Values are updated by ts/ui/statusbar.ts.
+ * ========================================================================== */
+
+.fdg-statusbar {
+  display: flex;
+  align-items: center;
+  height: var(--fdg-statusbar-h);
+  padding: 0 var(--fdg-space-3);
+  gap: var(--fdg-space-4);
+  font-size: var(--fdg-fs-xs);
+  font-family: var(--fdg-font-mono);
+  color: var(--fdg-color-text-muted);
+}
+
+/* Single status field */
+.fdg-status-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fdg-space-1);
+  white-space: nowrap;
+}
+
+.fdg-status-field__label {
+  opacity: 0.7;
+}
+
+.fdg-status-field__value {
+  color: var(--fdg-color-text);
+}
+
+/* Pushes the following fields to the right */
+.fdg-statusbar__spacer {
+  flex: 1 1 auto;
+}

@@ -1,0 +1,133 @@
+/* =============================================================================
+ * tokens.css — Design tokens (single source of truth for theming)
+ * -----------------------------------------------------------------------------
+ * All "magic" values (colors, spacing, bar sizes, fonts) live here as custom
+ * properties. Changing them re-themes the whole UI without touching component
+ * files.
+ *
+ * Naming convention: --fdg-<category>-<name>
+ *   fdg = FeynDrawGram (prefix to avoid collisions)
+ *
+ * THEMING
+ * -----------------------------------------------------------------------------
+ * Color tokens are split from structural tokens:
+ *   - structural tokens (sizes, spacing, fonts, z-index) are theme-independent
+ *     and defined once on :root;
+ *   - color tokens are defined per theme via [data-theme="..."] selectors.
+ *
+ * The active theme is selected by `data-theme` on the <html> element:
+ *   data-theme="dark"   -> forces dark palette
+ *   data-theme="light"  -> forces light palette
+ *   data-theme="system" -> follows the OS via prefers-color-scheme
+ * The ThemeController (ts/ui/theme.ts) sets this attribute.
+ * ========================================================================== */
+
+:root {
+  /* ---- Typography ------------------------------------------------------- */
+  --fdg-font-ui:    system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu,
+                    "Helvetica Neue", Arial, sans-serif;
+  --fdg-font-mono:  ui-monospace, "SF Mono", "Cascadia Code", "Fira Code",
+                    Consolas, monospace;
+
+  --fdg-fs-xs:   11px;
+  --fdg-fs-sm:   12px;
+  --fdg-fs-md:   13px;
+  --fdg-fs-lg:   15px;
+
+  /* ---- Spacing ---------------------------------------------------------- */
+  --fdg-space-1: 4px;
+  --fdg-space-2: 8px;
+  --fdg-space-3: 12px;
+  --fdg-space-4: 16px;
+
+  /* ---- Radii / borders -------------------------------------------------- */
+  --fdg-radius-sm: 4px;
+  --fdg-radius-md: 6px;
+
+  /* ---- Shell dimensions ------------------------------------------------- *
+   * Reused by both the layout grid and individual components, so there is no
+   * mismatch between "declared height" and "actual height".                 */
+  --fdg-menubar-h:   32px;   /* thin top bar, linux style                    */
+  --fdg-toolbar-h:   44px;   /* horizontal tool strip                        */
+  --fdg-statusbar-h: 24px;   /* status bar                                   */
+  --fdg-sidepanel-w: 260px;  /* right side panel (overlay)                   */
+
+  /* ---- Z-index (centralized stacking order) ----------------------------- */
+  --fdg-z-canvas:    0;
+  --fdg-z-bars:      10;
+  --fdg-z-panel:     20;     /* overlay panel sits above the canvas          */
+  --fdg-z-popover:   100;
+  --fdg-z-modal:     1000;
+
+  /* ---- Misc ------------------------------------------------------------- */
+  --fdg-transition: 120ms ease;
+}
+
+/* =============================================================================
+ * COLOR THEMES
+ * -----------------------------------------------------------------------------
+ * Each block defines the same set of color tokens. Components only ever read
+ * the token names, never raw colors, so they work under any theme.
+ * ========================================================================== */
+
+/* ---- Dark palette (default fallback) ------------------------------------- */
+:root,
+[data-theme="dark"] {
+  --fdg-color-bg:            #1e1f22;  /* window background       */
+  --fdg-color-surface:       #2b2d31;  /* bars / panels           */
+  --fdg-color-surface-2:     #34363c;  /* raised surfaces         */
+  --fdg-color-canvas:        #2b2d31;  /* drawing area (off-page) */
+  --fdg-color-grid:          rgba(127,127,127,0.16);  /* grey: visible on the WHITE A4 page (a white grid vanished on it) */
+  --fdg-color-page:          #ffffff;  /* A4 page preview fill    */
+  --fdg-color-page-border:   #5a5d63;  /* A4 page preview border  */
+  --fdg-color-border:        #3a3c42;  /* dividers / borders      */
+  --fdg-color-text:          #e6e6e6;  /* primary text            */
+  --fdg-color-text-muted:    #9aa0a6;  /* secondary text          */
+  --fdg-color-accent:        #4c8bf5;  /* selection / focus       */
+  --fdg-color-accent-soft:   rgba(76, 139, 245, 0.18);
+  --fdg-color-hover:         rgba(255, 255, 255, 0.06);
+  --fdg-color-active:        rgba(255, 255, 255, 0.10);
+  --fdg-color-shadow:        rgba(0, 0, 0, 0.45);
+}
+
+/* ---- Light palette ------------------------------------------------------- */
+[data-theme="light"] {
+  --fdg-color-bg:            #f3f4f6;
+  --fdg-color-surface:       #ffffff;
+  --fdg-color-surface-2:     #f0f1f3;
+  --fdg-color-canvas:        #d9dbe0;  /* off-page area is grey so the white A4 page stands out */
+  --fdg-color-grid:          rgba(0, 0, 0, 0.05);
+  --fdg-color-page:          #ffffff;
+  --fdg-color-page-border:   #a0a3a8;
+  --fdg-color-border:        #d6d8dd;
+  --fdg-color-text:          #1f2227;
+  --fdg-color-text-muted:    #6b7178;
+  --fdg-color-accent:        #2f6fe0;
+  --fdg-color-accent-soft:   rgba(47, 111, 224, 0.14);
+  --fdg-color-hover:         rgba(0, 0, 0, 0.05);
+  --fdg-color-active:        rgba(0, 0, 0, 0.08);
+  --fdg-color-shadow:        rgba(0, 0, 0, 0.20);
+}
+
+/* ---- System theme: follow the OS preference ------------------------------ *
+ * When data-theme="system", we apply light tokens only if the OS asks for a  *
+ * light scheme; otherwise the dark defaults from :root remain in effect.     */
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] {
+    --fdg-color-bg:            #f3f4f6;
+    --fdg-color-surface:       #ffffff;
+    --fdg-color-surface-2:     #f0f1f3;
+    --fdg-color-canvas:        #d9dbe0;
+    --fdg-color-grid:          rgba(0, 0, 0, 0.05);
+    --fdg-color-page:          #ffffff;
+    --fdg-color-page-border:   #a0a3a8;
+    --fdg-color-border:        #d6d8dd;
+    --fdg-color-text:          #1f2227;
+    --fdg-color-text-muted:    #6b7178;
+    --fdg-color-accent:        #2f6fe0;
+    --fdg-color-accent-soft:   rgba(47, 111, 224, 0.14);
+    --fdg-color-hover:         rgba(0, 0, 0, 0.05);
+    --fdg-color-active:        rgba(0, 0, 0, 0.08);
+    --fdg-color-shadow:        rgba(0, 0, 0, 0.20);
+  }
+}

@@ -1,0 +1,303 @@
+/* =============================================================================
+ * ui/view-state.ts — Editor view state (zoom, pan, grid, snap)
+ * -----------------------------------------------------------------------------
+ * View state is everything that affects HOW the scene is shown and edited, but
+ * is NOT part of the scene document: zoom level, pan offset, grid settings,
+ * snap settings. It MUST NOT travel inside the exported JSON / LaTeX / SVG —
+ * it lives in the editor.
+ *
+ * State is held in TypeScript (not in the WASM engine), persisted to
+ * localStorage so the user's editing preferences survive across reloads, and
+ * exposed through a tiny subscribe/notify API. Every consumer (renderer,
+ * viewport controller, snap engine, view-options panel) reads via `get()` and
+ * reacts via `subscribe()`.
+ *
+ * Snap is split into TWO axes that combine freely:
+ *   - GRID snap is an enum (`gridSnap`): 'none' | 'fine' | 'coarse' — only one
+ *     active at a time because the two grid families are mutually exclusive
+ *     targets;
+ *   - OBJECT snap is a set of independent flags (`objectSnap`): each kind of
+ *     scene-derived target can be toggled on its own. The user can have BOTH
+ *     a grid snap AND object snaps active simultaneously.
+ *
+ * A single `snapThreshold` (in SCREEN pixels) controls the snap radius. The
+ * snap engine converts it to scene units exactly once per call by dividing
+ * by zoom, so the snap "feel" is constant across zoom levels — and zooming
+ * in to snap more precisely just works.
+ * ========================================================================== */
+
+import type { Point } from "../core/geometry.js";
+
+/* -------------------------------------------------------------------------- */
+/* Types                                                                       */
+/* -------------------------------------------------------------------------- */
+
+/** Which grid family acts as a snap target (only one at a time). */
+export type GridSnapMode = "none" | "fine" | "coarse";
+
+/**
+ * Independent toggles for scene-derived snap targets. Each flag enables a
+ * specific category of target contributed by scene objects. Categories listed
+ * here MUST match the dispatch in snap-targets.ts.
+ */
+export interface ObjectSnapFlags {
+  /** Center point of every Node. */
+  nodeCenters: boolean;
+  /** The OUTLINE (border only) of every Node — the drawn silhouette as a 1-D
+   *  target (ellipse perimeter or polygon edges). Lets the cursor snap onto a
+   *  node's edge, not just its center. */
+  nodeBorders: boolean;
+  /** Start and end points of every Edge. */
+  edgeEndpoints: boolean;
+  /** Midpoint of the chord (straight line from start to end), for every Edge.
+   *  Wrong for arcs in the strict geometric sense but useful as a quick anchor. */
+  edgeMidpoints: boolean;
+  /** Center of the SUPPORTING CIRCLE of each arc edge — the point the arc
+   *  curves around. ONLY for edges with Curvature::Arc and non-zero
+   *  sagitta. Does NOT apply to straight edges or Bezier. Independent
+   *  from edgeMidpoints (which is the chord midpoint): you can have both
+   *  on at the same time, they're two different snap targets. */
+  arcCenters: boolean;
+  /** Sampled points along the actual edge curve. Deferred — placeholder. */
+  edgePointsOnCurve: boolean;
+  /** Center of every inline marker. */
+  markerCenters: boolean;
+  /**
+   * Tangent lines of Bezier edges. When enabled, EVERY Bezier edge in the
+   * scene contributes its start- and end-tangent lines (plus their
+   * perpendiculars at the small threshold). Snap is positional (point on the
+   * line, perpendicular projection) — there is no separate angular engine.
+   */
+  bezierTangentHandles: boolean;
+}
+
+/**
+ * Patch shape accepted by `ViewState.update`. Mirrors `ViewStateData` but
+ * keeps `objectSnap` and `pan` as their OWN partials so callers can update
+ * a single sub-field. Top-level fields stay optional (Partial-like).
+ */
+export type ViewStatePatch = {
+  [K in keyof ViewStateData]?: K extends "objectSnap"
+    ? Partial<ObjectSnapFlags>
+    : K extends "pan"
+      ? Partial<Point>
+      : ViewStateData[K];
+};
+
+/** Snapshot of the whole view state. Read-only by convention. */
+export interface ViewStateData {
+  /** Zoom factor. 1 = no zoom. Clamped to [ZOOM_MIN, ZOOM_MAX] by setters. */
+  zoom: number;
+  /** Pan offset, in scene-space units, applied to the scene group transform. */
+  pan: Point;
+  /** Whether the grid is drawn on the canvas (independent from snap). */
+  gridVisible: boolean;
+  /** Whether the A4 page outline is drawn on the canvas (background only). */
+  pagePreview: boolean;
+  /** Fine grid step, in scene units. FIXED at 11.9 (≈ 1/6 inch at 72 dpi). */
+  gridFineStep: number;
+  /** Coarse grid step, in scene units. FIXED at 59.5 (= 5 × fine step). */
+  gridCoarseStep: number;
+  /** Which grid family is used as a snap target. */
+  gridSnap: GridSnapMode;
+  /** Per-category flags for object-derived snap targets. */
+  objectSnap: ObjectSnapFlags;
+  /**
+   * Snap threshold in screen pixels. The engine converts this to scene units
+   * exactly once per snap call (dividing by zoom), so the snap "feel" stays
+   * constant regardless of zoom level — and "zooming in to snap more
+   * precisely" works naturally.
+   */
+  snapThreshold: number;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Defaults and limits                                                         */
+/* -------------------------------------------------------------------------- */
+
+/** Minimum allowed zoom factor. Below this, dezooming is capped. */
+export const ZOOM_MIN = 0.05;
+/** Maximum allowed zoom factor. Above this, zooming is capped. */
+export const ZOOM_MAX = 20;
+
+/** localStorage key for persisted view state, scoped by app version. */
+const STORAGE_KEY = "fdg.viewState.v2.0.0";
+
+/** Width of the A4 page preview, in scene units (72 dpi: 595 × 842). */
+export const PAGE_WIDTH = 595;
+/** Height of the A4 page preview, in scene units (72 dpi: 595 × 842). */
+export const PAGE_HEIGHT = 842;
+
+/** Initial state used on first load (or when stored state is unreadable). */
+const DEFAULTS: ViewStateData = {
+  zoom: 1,
+  pan: { x: 0, y: 0 },
+  gridVisible: true,
+  pagePreview: true,
+  // Grid steps are FIXED. The 11.9 / 59.5 pair (= 1/6 inch and 5/6 inch
+  // at 72 dpi) gives a clean 5:1 ratio that lines up with multiples of
+  // pt and keeps the visible spacing comfortable on a typical viewport.
+  gridFineStep: 11.9,
+  gridCoarseStep: 59.5,
+  gridSnap: "fine",
+  objectSnap: {
+    nodeCenters: true,
+    nodeBorders: true,
+    edgeEndpoints: true,
+    edgeMidpoints: true,
+    arcCenters: true,
+    // ON by default: this is what lets edges contribute as 1-D targets,
+    // which is what makes "edge × edge intersection" snap possible at all.
+    // Without it, the snap engine only sees 0-D from edges and the
+    // intersection branch can never fire on a pair of edges.
+    edgePointsOnCurve: true,
+    markerCenters: true,
+    bezierTangentHandles: false,
+  },
+  snapThreshold: 12,
+};
+
+/* -------------------------------------------------------------------------- */
+/* Store                                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The view state store. Single instance per editor.
+ *
+ * Reads: `get()` returns the current snapshot (do not mutate — treat as
+ * read-only). Writes: `update(partial)` merges a partial patch (shallow merge,
+ * with `objectSnap` and `pan` merged one level deeper so callers can update
+ * one field at a time). Every update notifies all subscribers AND persists to
+ * localStorage.
+ *
+ * Persistence: the WHOLE state is serialized on every update. If the stored
+ * blob is missing or malformed at boot, defaults are used and the bad blob is
+ * overwritten on the next update.
+ */
+export class ViewState {
+  private state: ViewStateData;
+  private readonly listeners = new Set<(s: ViewStateData) => void>();
+
+  constructor() {
+    this.state = loadFromStorage() ?? DEFAULTS;
+  }
+
+  /** Returns the current state snapshot. Treat the returned object as immutable. */
+  get(): ViewStateData {
+    return this.state;
+  }
+
+  /**
+   * Merges a partial update into the state and notifies subscribers.
+   * `objectSnap` and `pan`, when present, are merged one level deeper so the
+   * caller can write a single sub-field without re-specifying the whole
+   * struct. The type reflects this: those two fields are typed as their
+   * OWN partials inside the patch (so `{ objectSnap: { nodeCenters: true } }`
+   * type-checks). `zoom`, if present, is clamped to [ZOOM_MIN, ZOOM_MAX].
+   */
+  update(patch: ViewStatePatch): void {
+    const next: ViewStateData = {
+      ...this.state,
+      ...patch,
+      pan: patch.pan ? { ...this.state.pan, ...patch.pan } : this.state.pan,
+      objectSnap: patch.objectSnap
+        ? { ...this.state.objectSnap, ...patch.objectSnap }
+        : this.state.objectSnap,
+    };
+    if (patch.zoom !== undefined) {
+      next.zoom = clamp(patch.zoom, ZOOM_MIN, ZOOM_MAX);
+    }
+    this.state = next;
+    saveToStorage(next);
+    for (const fn of this.listeners) fn(next);
+  }
+
+  /** Subscribes to state changes. Returns an unsubscribe function. */
+  subscribe(handler: (s: ViewStateData) => void): () => void {
+    this.listeners.add(handler);
+    return () => {
+      this.listeners.delete(handler);
+    };
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/**
+ * Reads + validates the persisted state. Returns null on any failure (missing,
+ * malformed JSON, missing required keys). The state has a small enough shape
+ * that field-by-field validation is straightforward and avoids pulling in a
+ * schema validator.
+ */
+function loadFromStorage(): ViewStateData | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isViewStateData(parsed)) return null;
+    // Merge over DEFAULTS so fields added in a later version (e.g. a new
+    // objectSnap flag like `nodeBorders`) are filled from the default instead
+    // of being left undefined. This keeps an older persisted blob valid AND
+    // forward-compatible without bumping the storage key on every addition.
+    return {
+      ...DEFAULTS,
+      ...parsed,
+      pan: { ...DEFAULTS.pan, ...parsed.pan },
+      objectSnap: { ...DEFAULTS.objectSnap, ...parsed.objectSnap },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveToStorage(state: ViewStateData): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Quota exceeded or storage disabled (private mode in some browsers).
+    // Persistence is a "nice to have"; silently fall through.
+  }
+}
+
+/**
+ * Type guard for the persisted blob. Conservative: every required field must
+ * be present with the right primitive type. Anything else falls back to
+ * defaults so a stale or corrupted entry can't crash the editor.
+ */
+function isViewStateData(v: unknown): v is ViewStateData {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o.zoom !== "number") return false;
+  if (!o.pan || typeof o.pan !== "object") return false;
+  const pan = o.pan as Record<string, unknown>;
+  if (typeof pan.x !== "number" || typeof pan.y !== "number") return false;
+  if (typeof o.gridVisible !== "boolean") return false;
+  if (typeof o.pagePreview !== "boolean") return false;
+  if (typeof o.gridFineStep !== "number") return false;
+  if (typeof o.gridCoarseStep !== "number") return false;
+  if (o.gridSnap !== "none" && o.gridSnap !== "fine" && o.gridSnap !== "coarse") {
+    return false;
+  }
+  if (!o.objectSnap || typeof o.objectSnap !== "object") return false;
+  const os = o.objectSnap as Record<string, unknown>;
+  const flagKeys: (keyof ObjectSnapFlags)[] = [
+    "nodeCenters",
+    "edgeEndpoints",
+    "edgeMidpoints",
+    "arcCenters",
+    "edgePointsOnCurve",
+    "markerCenters",
+    "bezierTangentHandles",
+  ];
+  for (const k of flagKeys) {
+    if (typeof os[k] !== "boolean") return false;
+  }
+  if (typeof o.snapThreshold !== "number") return false;
+  return true;
+}

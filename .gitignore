@@ -6,5 +6,16 @@ webapp/js/
 # Code generated from config/menu.yaml (regenerated with `npm run codegen`)
 webapp/ts/generated/
 
+# Clean deploy folder (regenerated with `npm run dist`)
+webapp/dist/
+
 # Node dependencies (build toolchain)
 node_modules/
+
+# Rust build artifacts (regenerated with `cargo` / `wasm-pack`)
+webapp/engine/target/
+webapp/engine/Cargo.lock
+
+# WASM build output (regenerated with `npm run build:wasm`)
+# Note: lives under ts/generated/ so tsc can resolve the .d.ts under rootDir.
+webapp/ts/generated/wasm/

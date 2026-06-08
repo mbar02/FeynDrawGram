@@ -1,0 +1,71 @@
+/* =============================================================================
+ * responsive.css — Mobile adaptation
+ * -----------------------------------------------------------------------------
+ * Desktop-first: base styles in layout.css target desktop. Here we redefine
+ * ONLY what changes on narrow screens.
+ *
+ * The side panel is already an OVERLAY over the canvas on every viewport, so
+ * the mobile behavior is mostly: make it full-height/wider, add a dimming
+ * backdrop behind it, and enlarge touch targets.
+ *
+ * The "panel open" state is driven by .fdg-app[data-panel-open="true"]
+ * (toggled in ts/ui/sidepanel.ts). Here we only define the visual skin.
+ * ========================================================================== */
+
+/* Main breakpoint: below 768px we treat it as "mobile / narrow tablet" */
+@media (max-width: 768px) {
+  /* Panel spans the full safe height and most of the width */
+  .fdg-sidepanel {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(85vw, var(--fdg-sidepanel-w));
+    max-width: 85vw;
+    border-radius: 0;
+    border-top: none;
+    border-bottom: none;
+    border-right: none;
+    /* respect insets while floating as a drawer */
+    padding-top:    env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* When hidden, slide fully off-screen (no leftover gap) */
+  .fdg-app[data-panel-open="false"] .fdg-sidepanel {
+    transform: translateX(100%);
+  }
+
+  /* Dimming backdrop behind the open drawer */
+  .fdg-app[data-panel-open="true"]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: calc(var(--fdg-z-panel) - 1);
+  }
+
+  /* Larger touch targets on mobile */
+  .fdg-tool {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* The status bar shows fewer fields: hide the secondary ones */
+  .fdg-status-field[data-priority="low"] {
+    display: none;
+  }
+}
+
+/* Very narrow screens (phones in portrait) */
+@media (max-width: 420px) {
+  .fdg-menubar__brand span {
+    display: none; /* keep the logo only */
+  }
+}
+
+/* Landscape phones: more compact bars to reclaim vertical height. */
+@media (max-height: 480px) and (orientation: landscape) {
+  :root {
+    --fdg-toolbar-h: 38px;
+  }
+}

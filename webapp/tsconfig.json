@@ -1,0 +1,36 @@
+{
+  // ===========================================================================
+  // tsconfig.json
+  // ---------------------------------------------------------------------------
+  // Source code is located into ts/ and compiled code into js/.
+  // index.html loads js/main.js with <script type="module">.
+  //
+  //   Build:   npx tsc
+  //   Watch:   npx tsc --watch
+  // ===========================================================================
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+
+    "rootDir": "./ts",
+    "outDir": "./js",
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": true,
+
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+
+    "sourceMap": true,
+    "declaration": false,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["ts/**/*.ts"],
+  "exclude": ["node_modules", "js"]
+}

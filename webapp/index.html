@@ -1,304 +1,222 @@
-<!DOCTYPE HTML>
-<!--
-	Stellar by HTML5 UP
-	html5up.net | @ajlkn
-	Free for personal and commercial use under the CCA 3.0 license (html5up.net/license)
--->
-<html lang="en">
-	<head>
-		<title>FeynDrawGram</title>
-		<meta charset="utf-8">
-		<meta name="keywords" content="feyndrawgram, feynman, diagram, diagrams, diagramma, qft, draw, latex, typst, tikz, cetz, svg, vectorial, cosmological, correlator">
-		<meta name="description" content="Modern web app for creating LaTeX (TikZ) and Typst (CeTZ) code from Feynman diagrams.">
-		<meta name="author" content="Martino Barbieri">
-		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<link rel="canonical" href="https://mbarbieri.it/feyndrawgram/"/>
-		<link rel="stylesheet" href="assets/css/main.css">
-		<link rel="stylesheet" href="assets/css/feyndrawgram.css">
-		<link rel="icon" type="image/png" href="images/logo.png">
-		<noscript><link rel="stylesheet" href="assets/css/noscript.css"></noscript>
-		<!-- Google tag (gtag.js) -->
-		<script async src="https://www.googletagmanager.com/gtag/js?id=G-V8CDSFE6TV"></script>
-		<script>
-			window.dataLayer = window.dataLayer || [];
-			function gtag(){dataLayer.push(arguments);}
-			gtag('js', new Date());
-			gtag('config', 'G-V8CDSFE6TV');
-		</script>
-	</head>
-	<body class="is-preload">
+<!DOCTYPE html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="UTF-8" />
 
-		<!-- Wrapper -->
-			<div id="wrapper">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
 
-				<!-- Header -->
-					<header id="header" class="alt">
-						<h1>FeynDrawGram</h1>
-					</header>
+  <title>FeynDrawGram</title>
 
-				<!-- Main -->
-					<div id="main">
-						<section class="main">
-							<div class="spotlight">
-								<div class="content">
-									<header class="major">
-										<h2>General Information</h2>
-									</header>
-									<p>
-										The site is free to use, and the diagrams you create are yours to share for any purpose. No closed nor open strings attached!
-										<br>
-										By <a class="link" href="https://mbarbieri.it/">Tino Barbieri</a>.
-									</p>
-									<p>
-										<span>&#9888;</span> Pro-tip! Try pressing “shift” when a line is selected.
-									</p>
-									<p>
-										For comments, suggestions, or bug reports, feel free to contact me via email or visit the <a href="https://github.com/mbar02/FeynDrawGram" target="_blank" rel="noopener noreferrer" class="link">GitHub repository</a>.
-									</p>
-								</div>
-							</div>
-						</section>
+  <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
 
-						<section class="main">
-								<div id="app-container">    
-									<form id="toolbox">
-										<h3>Toolbox</h3>
-										
-										<div id="tools">
-											<a class="button small primary" id="btn-select" onclick="setMode('select')">Select</a>
-											<a class="button small" id="btn-point" onclick="setMode('point')">Vertex</a>
-											<a class="button small" id="btn-line" onclick="setMode('line')">Line</a>
-											<a class="button small" id="btn-blob" onclick="setMode('blob')">Blob</a>
-											<a class="button small" id="btn-box" onclick="setMode('box')">Box</a>
-											<a class="button small" id="btn-text" onclick="setMode('text')">Text</a>
-										</div>
+  <link rel="stylesheet" href="css/main.css" />
+</head>
 
-										<div style="margin-bottom: 1.5rem;">
-											<label style="font-size: 0.8rem;">Snap option:</label>
-											<select id="snap-select" onchange="updateSnapping(this.value)">
-												<option value="40">Snap pointer to the solid grid</option>
-												<option value="10">Snap pointer to the dashed grid</option>
-												<option value="0">Ignore the grid</option>
-											</select>
-										</div>
+<body>
+  <div class="fdg-app" id="fdg-app" data-panel-open="false">
 
-										<div id="properties-panel">
-											<div class="row gtr-uniform">
-												
-												<div class="col-3 col-6-medium col-12-xsmall">
-													<h5>Borders & Color</h5>
-													<div class="prop-group">
-														<label>Border Color</label>
-														<input class="node-prop line-prop shape-prop" type="color" id="prop-color" value="#000000">
-													</div>
-													<div class="prop-group">
-														<label>Stroke Width (px)</label>
-														<input class="node-prop line-prop shape-prop" type="number" id="prop-width" min="0" value="2">
-													</div>
-												</div>
+    <!-- ============================ MENUBAR ============================ *
+         Thin linux-style top bar. The entries (File, Edit, Export, Settings,
+         Help) are written here AT BUILD TIME by build/codegen.mjs, between the
+         markers below. They are STATIC HTML: the browser sees them on load and
+         ts/ui/menubar.ts only attaches behavior. Items are vertically aligned
+         with the brand text.                                               -->
+    <header class="fdg-menubar" id="fdg-menubar" role="menubar" aria-label="Main menu">
+      <span class="fdg-menubar__brand">
+        <img src="images/logo.svg" alt="FeynDrawGram" />
+        <span>FeynDrawGram</span>
+      </span>
 
-												<div class="col-3 col-6-medium col-12-xsmall">
-													<h5>Vertex Style</h5>
-													<div class="prop-group">
-														<label>Vertex Type</label>
-														<select class="node-prop" id="prop-node-style">
-															<option value="solid">Fill</option>
-															<option value="odot">odot</option>
-															<option value="otimes">otimes</option>
-															<option value="square">Square</option>
-															<option value="diamond">Diamond</option>
-														</select>
-													</div>
-													<div class="prop-group">
-														<label>Vertex Radius</label>
-														<input class="node-prop" type="number" id="prop-node-radius" min="0" value="5">
-													</div>
-												</div>
+      <nav class="fdg-menubar__items" id="fdg-menubar-items">
+        <!-- FDG:MENUBAR:START -->
+        <button class="fdg-menubar__item" role="menuitem" aria-haspopup="true" aria-expanded="false" data-menu-group="g0">File</button>
+        <button class="fdg-menubar__item" role="menuitem" aria-haspopup="true" aria-expanded="false" data-menu-group="g1">Edit</button>
+        <button class="fdg-menubar__item" role="menuitem" aria-haspopup="true" aria-expanded="false" data-menu-group="g2">Export</button>
+        <button class="fdg-menubar__item" role="menuitem" aria-haspopup="true" aria-expanded="false" data-menu-group="g3">Settings</button>
+        <button class="fdg-menubar__item" role="menuitem" aria-haspopup="true" aria-expanded="false" data-menu-group="g4">Help</button>
+        <!-- FDG:MENUBAR:END -->
+      </nav>
+    </header>
 
-												<div class="col-3 col-6-medium col-12-xsmall">
-													<h5>Fill & Pattern</h5>
-													<div class="prop-group">
-														<label>Fill Type</label>
-														<select class="node-prop shape-prop" id="prop-fill-type">
-															<option value="solid">Color</option>
-															<option value="pattern">Pattern</option>
-														</select>
-													</div>
-													<div class="prop-group" style="display: flex; gap: 0.5rem;">
-														<div style="flex: 1; min-width: 0;">
-															<label>Fill Color</label>
-															<input class="node-prop shape-prop" type="color" id="prop-fill-color" value="#ffffff">
-														</div>
-														<div style="flex: 1; min-width: 0;">
-															<label>Lines Color</label>
-															<input class="node-prop shape-prop" type="color" id="prop-pat-color" value="#000000">
-														</div>
-													</div>
-													<div class="prop-group" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
-														<div style="flex: 1 1 40%; min-width: 0;">
-															<label>Angle</label>
-															<input class="node-prop shape-prop" type="number" id="prop-pat-angle" value="45">
-														</div>
-														<div style="flex: 1 1 40%; min-width: 0;">
-															<label>Weight</label>
-															<input class="node-prop shape-prop" type="number" id="prop-pat-width" min="0" value="2">
-														</div>
-														<div style="flex: 1 1 100%; min-width: 0;">
-															<label>Spacing</label>
-															<input class="node-prop shape-prop" type="number" id="prop-pat-spacing" min="0" value="10">
-														</div>
-													</div>
-												</div>
+    <!-- ============================ TOOLBAR ============================ *
+         Elementary tools, written here AT BUILD TIME between the markers.
+         The trailing controls (panel toggle) carry data-keep and are NOT
+         generated.                                                         -->
+    <div class="fdg-toolbar" id="fdg-toolbar" role="toolbar" aria-label="Tools">
+      <!-- FDG:TOOLBAR:START -->
+      <button class="fdg-tool" data-tool="select" aria-pressed="true" title="Select (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 3l7 17 2-7 7-2z"/></svg></button>
+      <span class="fdg-toolbar__sep"></span>
+      <button class="fdg-tool" data-tool="node" aria-pressed="false" title="Node (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" cx="12" cy="12" r="6"/></svg></button>
+      <button class="fdg-tool" data-tool="edge" aria-pressed="false" title="Edge (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 20L20 4"/></svg></button>
+      <button class="fdg-tool" data-tool="path" aria-pressed="false" title="Path (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 19l3-12 7 4 4-7"/></svg></button>
+      <span class="fdg-toolbar__sep"></span>
+      <button class="fdg-tool" data-tool="text" aria-pressed="false" title="Text (T)"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 5h14M12 5v14"/></svg></button>
+        <!-- FDG:TOOLBAR:END -->
 
-												<div class="col-3 col-6-medium col-12-xsmall">
-													<h5>Lines & Arrows</h5>
-													<div class="prop-group">
-														<label>Line Style</label>
-														<select class="line-prop" id="prop-line-type">
-															<option value="solid">Solid</option>
-															<option value="dashed">Dashed</option>
-															<option value="wavy">Wavy (Photon)</option>
-															<option value="gluon">Spring (Gluon)</option>
-														</select>
-													</div>
-													<div class="prop-group" style="display: flex; gap: 0.5rem;">
-														<div style="flex: 1; min-width: 0;">
-															<label>Multiplicity</label>
-															<select class="line-prop" id="prop-multiplicity">
-																<option value="1">Single</option>
-																<option value="2">Double</option>
-																<option value="3">Triple</option>
-															</select>
-														</div>
-														<div style="flex: 1; min-width: 0;">
-															<label>Dash Len.</label>
-															<input class="line-prop" type="number" id="prop-dash-length" min="0" value="5">
-														</div>
-													</div>
-													<div class="prop-group">
-														<label>Arrow Size</label>
-														<input class="line-prop" type="number" id="prop-arrow-size" min="0" value="20">
-													</div>
-													<div class="prop-group" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
-														<div style="width: 45%;">
-															<input class="line-prop" type="checkbox" id="prop-arrow-start">
-															<label for="prop-arrow-start">Start</label>
-														</div>
-														<div style="width: 45%;">
-															<input class="line-prop" type="checkbox" id="prop-arrow-mid">
-															<label for="prop-arrow-mid">Mid</label>
-														</div>
-														<div style="width: 45%;">
-															<input class="line-prop" type="checkbox" id="prop-arrow-end">
-															<label for="prop-arrow-end">End</label>
-														</div>
-														<div style="width: 100%;">
-															<input class="line-prop" type="checkbox" id="prop-arrow-flip">
-															<label for="prop-arrow-flip">Flip Arrows</label>
-														</div>
-													</div>
-												</div>
+      <span class="fdg-toolbar__spacer" data-keep></span>
 
-											</div>
-										</div>
-									</form>
-										
-									<div id="canvas-wrapper" style="border: 2px solid #ccc; background: white; border-radius: 8px; overflow: hidden; cursor: crosshair;">
-										<svg id="feynman-canvas" width="100%" height="500" style="display: block;"></svg>
-									</div>
-								</div>
+      <!-- Panel toggle (show/hide the floating panel) — kept, not generated -->
+      <button class="fdg-tool" id="fdg-panel-toggle" data-keep aria-pressed="false" title="Show/hide panel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <line x1="15" y1="4" x2="15" y2="20" />
+        </svg>
+      </button>
+    </div>
 
-								<div id="export-tools" style="margin-top: 1rem;">
-									<div class="row gtr-uniform">
-										<div class="col-4 col-12-small">
-											<a class="button small fit" onclick="exportSVG()">Export SVG</a>
-										</div>
-										<div class="col-4 col-12-small">
-											<a class="button small fit" id="btn-export-code" onclick="exportLaTeX()">Export LaTeX</a>
-										</div>
-										<div class="col-4 col-12-small">
-											<input type="checkbox" id="prop-explicit-waves">
-											<label for="prop-explicit-waves" checked>Always use explicit waves (see below).</label>
-										</div>
-									</div>
-								</div>
+    <!-- ============================ CANVAS ============================= *
+         Drawing area. The SVG fills the whole area. For now it holds a
+         PLACEHOLDER diagram. The overlay panel floats inside this area.    -->
+    <main class="fdg-canvas" id="fdg-canvas">
+      <!--
+        Drawing area. The empty <g id="fdg-scene"> is populated at runtime by
+        the SvgRenderer (ts/ui/svg-renderer.ts), which subscribes to the WASM
+        Scene's events and draws one SVG node per scene object.
+      -->
+      <svg class="fdg-canvas__svg" id="fdg-svg"
+           viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet"
+           xmlns="http://www.w3.org/2000/svg" aria-label="Drawing area">
+        <!--
+          Three groups stacked in render order:
+            #fdg-grid   reference grid (managed by CanvasGrid). Lives in its
+                        own group so the SvgRenderer's full repaint of
+                        #fdg-scene can't accidentally wipe it. Bottom of z.
+            #fdg-scene  committed scene objects (managed by SvgRenderer).
+            #fdg-ghost  in-progress previews from the active tool (e.g. the
+                        line that follows the cursor between the two clicks
+                        of the Edge tool). Each tool clears it when it
+                        commits or is deactivated.
+          All three carry the SAME pan+zoom transform applied by
+          CanvasViewport, so they stay aligned together.
+        -->
+        <g id="fdg-grid"></g>
+        <g id="fdg-scene"></g>
+        <g id="fdg-handles"></g>
+        <g id="fdg-ghost"></g>
+      </svg>
 
-								<div id="save-load-tools" style="margin-top: 0.5rem;">
-									<div class="row gtr-uniform">
-										<div class="col-6 col-12-xsmall">
-											<a class="button small fit" onclick="saveDiagram()">Save</a>
-										</div>
-										<div class="col-6 col-12-xsmall">
-											<a class="button small fit" onclick="loadDiagram()">Load a saved file</a>
-										</div>
-									</div>
-								</div>
-							</section>
+      <!-- =========================== SIDE PANEL ========================= *
+           Right panel: properties/customization + layer order. It floats as
+           an OVERLAY inside the canvas, so it never shrinks the drawing area.
+           Hidden/shown via data-panel-open on the shell.                   -->
+      <aside class="fdg-sidepanel" id="fdg-sidepanel" aria-label="View options, properties and layers panel">
 
-							<section class="main">
-									<h2>Integration & Export</h2>
-									
-									<h3>Typst Integration</h3>
-									<p>
-											There is no need to export any specific code for Typst! Simply <strong>save your diagram as a JSON file</strong> using the "Save" button above. 
-											Then, use the official <strong><code>feyndrawgram</code> package on Typst Universe</strong> to render it directly in your document.
-									</p>
+        <!-- Section 1: editor view options (grid + snap settings). Always
+             visible; the user can resize it down to a minimum if not needed. -->
+        <section class="fdg-panel-section" id="fdg-view-options-section">
+          <div class="fdg-panel-section__header" data-section-toggle>
+            <span>View</span>
+          </div>
+          <!-- Populated at runtime by ts/ui/view-options-panel.ts -->
+          <div class="fdg-panel-section__body" id="fdg-view-options"></div>
+        </section>
 
-									<hr>
+        <!-- Splitter between View (above) and Properties (below). -->
+        <div class="fdg-splitter" id="fdg-splitter-view" role="separator"
+             aria-orientation="horizontal" aria-label="Resize view and properties"
+             tabindex="0"></div>
 
-									<h3>LaTeX (TikZ) Export</h3>
-									<p>
-											LaTeX (TikZ) natively supports wavy and spring-like paths for photons and gluons.
-											However, when drawing highly curved or high-multiplicity propagators, native decorations can produce
-											graphical artifacts due to phase shifts between the inner and outer strokes.
-									</p>
-									<p>
-											To prevent this, FeynDrawGram <strong>defaults to an explicit, point-by-point path generation</strong> for these lines (toggleable via the checkbox above). While this ensures perfect pixel-to-pixel
-											consistency with the web preview, it produces slightly larger code. 
-									</p>
-									
-									<div id="latex-deps-notice" style="margin-top: 1rem; padding: 1rem; background-color: #fff8e1; border: 1px solid #ffe082; border-radius: 0.5rem; font-size: 0.85rem;">
-											<strong>To compile the exported <code>.tex</code> file</strong>, you must include the following in your preamble:
-											<pre style="margin: 0.5rem 0; background: #fff; padding: 0.6rem; border-radius: 0.3rem; overflow-x: auto;">\usepackage{tikz}
-\usepackage{xcolor}
-\usetikzlibrary{decorations.pathmorphing}
-\usetikzlibrary{decorations.markings}
-\usetikzlibrary{patterns}
-\usetikzlibrary{patterns.meta}
-\usetikzlibrary{arrows.meta}</pre>
-											After that, you can insert your Feynman diagram with <code>\input{feynman_diagram.tex}</code>.
-									</div>
-							</section>
-					</div>
+        <!-- Section 2: properties of the selected object -->
+        <section class="fdg-panel-section" id="fdg-properties-section">
+          <div class="fdg-panel-section__header" data-section-toggle>
+            <span>Properties</span>
+          </div>
+          <!-- Populated at runtime by ts/ui/propertypanel.ts -->
+          <div class="fdg-panel-section__body" id="fdg-properties"></div>
+        </section>
 
-				<!-- Footer -->
-					<footer id="footer">
-							<h2>Webmaster contacts</h2>
-							<dl class="alt">
-								<dt>Email</dt>
-								<dd><a href="mailto:mbarbieri2002@gmail.com">mbarbieri2002@gmail.com</a></dd>
-								<dd><a href="mailto:martino.barbieri@sns.it">martino.barbieri@sns.it</a></dd>
-								<dd><a href="mailto:m.barbieri20@studenti.unipi.it">m.barbieri20@studenti.unipi.it</a></dd>
-							</dl>
-						<p class="copyright">
-							&copy; Martino Barbieri. Design: <a href="https://html5up.net">HTML5 UP</a> (“Stellar”, modified).
-							 Licensed under <a href="http://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.
-    					<a href="/licenses/LICENSE.txt">Full license.</a>
-						</p>
-					</footer>
+        <!-- Splitter between Properties (above) and Layers (below). Behavior
+             lives in ts/ui/sidepanel-splitter.ts. -->
+        <div class="fdg-splitter" id="fdg-splitter" role="separator"
+             aria-orientation="horizontal" aria-label="Resize properties and layers"
+             tabindex="0"></div>
 
-			</div>
+        <!-- Section 3: layer order -->
+        <section class="fdg-panel-section" id="fdg-layers-section">
+          <div class="fdg-panel-section__header" data-section-toggle>
+            <span>Layers</span>
+          </div>
+          <div class="fdg-panel-section__body">
+            <!-- Populated at runtime by ts/ui/layers-panel.ts -->
+            <ul class="fdg-layer-list" id="fdg-layers" role="listbox" aria-label="Layer order"></ul>
+          </div>
+        </section>
+      </aside>
+    </main>
 
-		<!-- Scripts -->
-			<script src="assets/js/jquery.min.js"></script>
-			<script src="assets/js/jquery.scrollex.min.js"></script>
-			<script src="assets/js/jquery.scrolly.min.js"></script>
-			<script src="assets/js/browser.min.js"></script>
-			<script src="assets/js/breakpoints.min.js"></script>
-			<script src="assets/js/util.js"></script>
-			<script src="assets/js/main.js"></script>
+    <!-- =========================== STATUSBAR =========================== *
+         Mouse coordinates, selected object, active tool, zoom.             -->
+    <footer class="fdg-statusbar" id="fdg-statusbar" aria-label="Status bar">
+      <span class="fdg-status-field">
+        <span class="fdg-status-field__label">x,y:</span>
+        <span class="fdg-status-field__value" id="fdg-status-coords">0, 0</span>
+      </span>
 
-			<script src="assets/js/feyndrawgram.js"></script>
+      <span class="fdg-status-field" data-priority="low">
+        <span class="fdg-status-field__label">Sel:</span>
+        <span class="fdg-status-field__value" id="fdg-status-selection">&#8212;</span>
+      </span>
 
-	</body>
+      <span class="fdg-statusbar__spacer"></span>
+
+      <span class="fdg-status-field" data-priority="low">
+        <span class="fdg-status-field__label">Tool:</span>
+        <span class="fdg-status-field__value" id="fdg-status-tool">Select</span>
+      </span>
+
+      <span class="fdg-status-field">
+        <span class="fdg-status-field__label">Zoom:</span>
+        <span class="fdg-status-field__value" id="fdg-status-zoom">100%</span>
+      </span>
+    </footer>
+
+  </div>
+
+  <!-- =========================== MENU DROPDOWNS ====================== *
+       Dropdown panels for each menubar group, written here AT BUILD TIME.
+       They live in the DOM (hidden by default) so the menu is fully static;
+       ts/ui/menubar.ts only shows/positions them on click.               -->
+  <div class="fdg-menu-layer" id="fdg-menu-layer" aria-hidden="true">
+    <!-- FDG:DROPDOWNS:START -->
+    <ul class="fdg-menu-dropdown" role="menu" data-menu-group="g0">
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g0.0"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 3v5h5M12 12v6M9 15h6"/></svg></span>New</span><span class="fdg-menu-dropdown__shortcut">Ctrl+N</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g0.1"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 10h18l-2 8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/></svg></span>Open…</span><span class="fdg-menu-dropdown__shortcut">Ctrl+O</span></li>
+      <li class="fdg-menu-dropdown__separator" role="separator"></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g0.3"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 3v5h7M8 21v-6h8v6"/></svg></span>Save</span><span class="fdg-menu-dropdown__shortcut">Ctrl+S</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g0.4"><span class="fdg-menu-dropdown__label">Save As…</span><span class="fdg-menu-dropdown__shortcut">Ctrl+Shift+S</span></li>
+    </ul>
+    <ul class="fdg-menu-dropdown" role="menu" data-menu-group="g1">
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g1.0"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 7L4 12l5 5"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h11a5 5 0 0 1 0 10h-1"/></svg></span>Undo</span><span class="fdg-menu-dropdown__shortcut">Ctrl+Z</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g1.1"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 7l5 5-5 5"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 12H9a5 5 0 0 0 0 10h1"/></svg></span>Redo</span><span class="fdg-menu-dropdown__shortcut">Ctrl+Y</span></li>
+      <li class="fdg-menu-dropdown__separator" role="separator"></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g1.3"><span class="fdg-menu-dropdown__label">Delete Selection</span><span class="fdg-menu-dropdown__shortcut">Delete</span></li>
+    </ul>
+    <ul class="fdg-menu-dropdown" role="menu" data-menu-group="g2">
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g2.0"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg></span>LaTeX (TikZ)</span><span class="fdg-menu-dropdown__shortcut">Ctrl+Shift+L</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g2.1"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg></span>Typst (CeTZ)</span><span class="fdg-menu-dropdown__shortcut">Ctrl+Shift+T</span></li>
+      <li class="fdg-menu-dropdown__separator" role="separator"></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g2.3"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" x="3" y="4" width="18" height="16" rx="2"/><circle fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" cx="9" cy="10" r="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 17l-5-5L5 21"/></svg></span>SVG Image</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g2.4"><span class="fdg-menu-dropdown__label"><span class="fdg-menu-dropdown__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 4a2 2 0 0 0-2 2v3a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3a2 2 0 0 0 2 2M16 4a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3a2 2 0 0 1-2 2"/></svg></span>JSON Project</span></li>
+    </ul>
+    <ul class="fdg-menu-dropdown" role="menu" data-menu-group="g3">
+      <li class="fdg-menu-dropdown__header" role="presentation">Theme</li>
+      <li class="fdg-menu-dropdown__entry" role="menuitemradio" aria-checked="false" data-radio-group="theme" data-entry="g3.1"><span class="fdg-menu-dropdown__label">Light</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitemradio" aria-checked="false" data-radio-group="theme" data-entry="g3.2"><span class="fdg-menu-dropdown__label">Dark</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitemradio" aria-checked="true" data-radio-group="theme" data-entry="g3.3"><span class="fdg-menu-dropdown__label">System</span></li>
+    </ul>
+    <ul class="fdg-menu-dropdown" role="menu" data-menu-group="g4">
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g4.0"><span class="fdg-menu-dropdown__label">Documentation</span></li>
+      <li class="fdg-menu-dropdown__entry" role="menuitem" data-entry="g4.1"><span class="fdg-menu-dropdown__label">About</span></li>
+    </ul>
+        <!-- FDG:DROPDOWNS:END -->
+  </div>
+
+  <!--
+    JS entry point. Compiled from ts/ with tsc as an ES module.
+    type="module" -> native browser import/export, no bundler.
+  -->
+  <script type="module" src="js/main.js"></script>
+</body>
 </html>
