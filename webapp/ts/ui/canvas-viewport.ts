@@ -121,15 +121,106 @@ export class CanvasViewport {
    * "whole page visible").
    */
   fitPageInView(widthFraction = 0.8, obstruction?: HTMLElement): void {
-    const group = this.groups[0];
-    if (!group) return;
-    const ctm = group.getScreenCTM();
-    if (!ctm || ctm.a === 0) return;
-    const svgRect = this.svg.getBoundingClientRect();
-    if (svgRect.width <= 0 || svgRect.height <= 0) return;
+    const u = this.usableMetrics(obstruction);
+    if (!u) return;
 
-    // Usable region: SVG minus the overlay panel on the right. Falls back to
-    // the full SVG when the panel is hidden/collapsed (zero-size rect).
+    const state = this.viewState.get();
+
+    // ZOOM: scale so the page spans `widthFraction` of the usable width. The
+    // new zoom is the old one times wanted/have (ratio of scene→screen scales).
+    const wantedScale = (widthFraction * u.width) / PAGE_WIDTH;
+    const newZoom = clampZoom((state.zoom * wantedScale) / u.scale);
+    const finalScale = u.scale * (newZoom / state.zoom);
+
+    // CENTER: recover the fixed viewBox→client translate from the current CTM
+    //   (clientOrigin = T + scale·pan) ⟹ T = ctm.e − scale·pan
+    // then solve  usableCentre = T + finalScale·pan_new.
+    this.viewState.update({
+      zoom: newZoom,
+      pan: {
+        x: (u.cx - u.tx) / finalScale,
+        y: (u.cy - u.ty) / finalScale,
+      },
+    });
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* View-menu commands (all anchored to the USABLE canvas centre)             */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Centers the A4 page in the usable canvas, KEEPING the current zoom: pan is
+   * solved so the scene origin (the page rect is centered on it) lands at the
+   * usable centre. View ▸ Center page.
+   */
+  centerPage(obstruction?: HTMLElement): void {
+    const u = this.usableMetrics(obstruction);
+    if (!u) return;
+    this.viewState.update({
+      pan: {
+        x: (u.cx - u.tx) / u.scale,
+        y: (u.cy - u.ty) / u.scale,
+      },
+    });
+  }
+
+  /**
+   * Restores the DEFAULT zoom level (the boot framing: page width spanning
+   * `widthFraction` of the usable width) without recentring: the scene point
+   * at the usable centre stays put. View ▸ Reset zoom. (Center page + Reset
+   * zoom together reproduce the full `fitPageInView` boot framing.)
+   */
+  resetZoom(widthFraction = 0.8, obstruction?: HTMLElement): void {
+    const u = this.usableMetrics(obstruction);
+    if (!u) return;
+    const state = this.viewState.get();
+    const wantedScale = (widthFraction * u.width) / PAGE_WIDTH;
+    const newZoom = clampZoom((state.zoom * wantedScale) / u.scale);
+    this.zoomAt(state, newZoom / state.zoom, u.cx, u.cy);
+  }
+
+  /** Sets an ABSOLUTE zoom (e.g. 1 = 100%), anchored at the usable centre. */
+  setZoom(zoom: number, obstruction?: HTMLElement): void {
+    const u = this.usableMetrics(obstruction);
+    if (!u) return;
+    const state = this.viewState.get();
+    this.zoomAt(state, clampZoom(zoom) / state.zoom, u.cx, u.cy);
+  }
+
+  /** Multiplies the zoom by `factor` (e.g. 1.1), anchored at the usable centre. */
+  zoomBy(factor: number, obstruction?: HTMLElement): void {
+    const u = this.usableMetrics(obstruction);
+    if (!u) return;
+    this.zoomAt(this.viewState.get(), factor, u.cx, u.cy);
+  }
+
+  /**
+   * Measures the USABLE canvas region — the SVG client rect with its right
+   * edge clipped to the left edge of `obstruction` (the overlay side panel),
+   * falling back to the full SVG when the panel is hidden/collapsed — plus
+   * the pieces of the live CTM every view command needs:
+   *   width    usable width in px;
+   *   cx, cy   usable centre, in client coordinates;
+   *   scale    current px per scene unit (the CTM has no rotation here);
+   *   tx, ty   the fixed viewBox→client translate, recovered from the CTM
+   *            (clientOrigin = T + scale·pan ⟹ T = ctm.e − scale·pan).
+   * Returns null when the SVG isn't laid out yet.
+   */
+  private usableMetrics(obstruction?: HTMLElement): {
+    width: number;
+    cx: number;
+    cy: number;
+    scale: number;
+    tx: number;
+    ty: number;
+  } | null {
+    const group = this.groups[0];
+    if (!group) return null;
+    const ctm = group.getScreenCTM();
+    if (!ctm || ctm.a === 0) return null;
+    const svgRect = this.svg.getBoundingClientRect();
+    if (svgRect.width <= 0 || svgRect.height <= 0) return null;
+
     let usableRight = svgRect.right;
     if (obstruction) {
       const o = obstruction.getBoundingClientRect();
@@ -137,31 +228,15 @@ export class CanvasViewport {
         usableRight = o.left;
       }
     }
-    const usableWidth = usableRight - svgRect.left;
-    const usableCx = (svgRect.left + usableRight) / 2;
-    const usableCy = (svgRect.top + svgRect.bottom) / 2;
-
     const state = this.viewState.get();
-    const scale0 = ctm.a; // current px per scene unit (CTM has no rotation here)
-
-    // ZOOM: scale so the page spans `widthFraction` of the usable width. The
-    // new zoom is the old one times wanted/have (ratio of scene→screen scales).
-    const wantedScale = (widthFraction * usableWidth) / PAGE_WIDTH;
-    const newZoom = clampZoom((state.zoom * wantedScale) / scale0);
-    const finalScale = scale0 * (newZoom / state.zoom);
-
-    // CENTER: recover the fixed viewBox→client translate from the current CTM
-    //   (clientOrigin = T + scale0·pan0) ⟹ T = ctm.e − scale0·pan0
-    // then solve  usableCentre = T + finalScale·pan_new.
-    const tx = ctm.e - scale0 * state.pan.x;
-    const ty = ctm.f - scale0 * state.pan.y;
-    this.viewState.update({
-      zoom: newZoom,
-      pan: {
-        x: (usableCx - tx) / finalScale,
-        y: (usableCy - ty) / finalScale,
-      },
-    });
+    return {
+      width: usableRight - svgRect.left,
+      cx: (svgRect.left + usableRight) / 2,
+      cy: (svgRect.top + svgRect.bottom) / 2,
+      scale: ctm.a,
+      tx: ctm.e - ctm.a * state.pan.x,
+      ty: ctm.f - ctm.a * state.pan.y,
+    };
   }
 
   /** Detaches every listener. Idempotent. */

@@ -10,7 +10,7 @@
  *   Text   a label whose content is Typst/LaTeX source.
  *   Path   a group of edges with a fillable interior.
  *
- * Shared attributes (id, z-index) live in `Common`, flattened into each object
+ * Shared attributes (the id) live in `Common`, flattened into each object
  * so the JSON keeps them at the top level. The visual base (Glyph) is likewise
  * flattened into Node so node and curve-marker share one definition.
  *
@@ -25,12 +25,25 @@ use crate::values::{
     CurveMarker, Curvature, EdgeRef, Filling, Glyph, LineType, Multiplicity, Point, Stroke,
 };
 
-/// Attributes every scene object has, regardless of type.
+/// Attributes every scene object has, regardless of type. (Stacking is NOT a
+/// field here: the draw order IS the scene's object Vec order — first = back,
+/// last = front. The old vestigial `z_index` was removed in the 2026-06-10
+/// cleanup; reordering goes through `Scene::reorderObjects`.)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct Common {
     pub id: String,
-    pub z_index: i32,
+    /// Layer visibility (Layers panel eye toggle). A hidden object is not
+    /// drawn, not snappable, not hittable and excluded from image exports —
+    /// but stays in the document (and in the saved JSON). `#[serde(default)]`
+    /// keeps files saved before this field existed loading as visible.
+    #[serde(default = "default_visible")]
+    pub visible: bool,
+}
+
+/// Serde default for `Common::visible`: objects are visible unless hidden.
+fn default_visible() -> bool {
+    true
 }
 
 /// A free node: the shared visual base plus its placement in the scene.

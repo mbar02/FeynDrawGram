@@ -1,0 +1,111 @@
+/* =============================================================================
+ * components/dialog.css — Reusable modal dialog (ts/ui/dialog.ts)
+ * -----------------------------------------------------------------------------
+ * One styling for every modal: error/info messages, the text input/edit prompt,
+ * and the About box. Sits above everything via the --fdg-z-modal token.
+ * ========================================================================== */
+
+.fdg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--fdg-z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--fdg-space-4);
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.fdg-modal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fdg-space-3);
+  min-width: 280px;
+  max-width: min(480px, 100%);
+  max-height: 100%;
+  padding: var(--fdg-space-4);
+  background: var(--fdg-color-surface, var(--fdg-color-bg));
+  color: var(--fdg-color-text);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-md);
+  box-shadow: 0 10px 40px var(--fdg-color-shadow, rgba(0, 0, 0, 0.5));
+}
+
+.fdg-modal__title {
+  margin: 0;
+  font-size: var(--fdg-fs-lg);
+  font-weight: 600;
+}
+
+.fdg-modal__body {
+  font-size: var(--fdg-fs-md);
+  color: var(--fdg-color-text);
+  overflow-y: auto;
+  overflow-wrap: break-word;
+}
+
+.fdg-modal__body p {
+  margin: 0;
+}
+
+/* "How to include" help body: stacked paragraphs + a code block, spaced. */
+.fdg-modal__help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fdg-space-3);
+}
+
+/* Monospace code block (LaTeX/Typst "how to include" windows). */
+.fdg-modal__code {
+  margin: 0;
+  padding: var(--fdg-space-3);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm, 4px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fdg-fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Text input inside a prompt dialog. */
+.fdg-modal__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+.fdg-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--fdg-space-2);
+}
+
+.fdg-modal__btn {
+  padding: var(--fdg-space-1) var(--fdg-space-3);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-surface-2, var(--fdg-color-bg));
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+
+.fdg-modal__btn:hover {
+  background: var(--fdg-color-hover);
+}
+
+.fdg-modal__btn--primary {
+  color: #fff;
+  background: var(--fdg-color-accent);
+  border-color: var(--fdg-color-accent);
+}
+
+.fdg-modal__btn--primary:hover {
+  filter: brightness(1.08);
+}

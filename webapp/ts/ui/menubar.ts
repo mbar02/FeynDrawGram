@@ -159,6 +159,12 @@ export class MenuBar {
   /* ----------------------------- shortcuts ----------------------------- */
 
   private handleKeydown = (ev: KeyboardEvent): void => {
+    // Don't hijack keys while the user is typing into a field: Delete, Ctrl+Z,
+    // etc. belong to that input (and deleting the selected object out from under
+    // an open property editor would be nasty).
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
     const combo = comboFromEvent(ev);
     if (!combo) return;
 
@@ -198,8 +204,20 @@ function normalizeCombo(s: string): string {
 }
 
 function comboFromEvent(ev: KeyboardEvent): string | null {
-  const key = ev.key.toLowerCase();
+  let key = ev.key.toLowerCase();
   if (["control", "shift", "alt", "meta"].includes(key)) return null;
+  // Backspace counts as Delete: both mean "delete selection" on a canvas, and
+  // on macOS the key labeled "delete" reports as "Backspace". So the single
+  // "Delete" menu shortcut fires for either key.
+  if (key === "backspace") key = "delete";
+  // With Alt/Option held, macOS composes special characters (Alt+C → "ç",
+  // Alt+I → a dead key…), so ev.key would never match a declared "Alt+C"
+  // shortcut. Recover the PHYSICAL key from ev.code for plain letter/digit
+  // keys — that makes Alt shortcuts layout- and platform-robust.
+  if (ev.altKey) {
+    const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(ev.code);
+    if (m) key = (m[1] ?? m[2])!.toLowerCase();
+  }
   const mods = {
     ctrl: ev.ctrlKey || ev.metaKey,
     shift: ev.shiftKey,

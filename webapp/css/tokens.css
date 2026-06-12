@@ -54,8 +54,8 @@
 
   /* ---- Z-index (centralized stacking order) ----------------------------- */
   --fdg-z-canvas:    0;
-  --fdg-z-bars:      10;
-  --fdg-z-panel:     20;     /* overlay panel sits above the canvas          */
+  --fdg-z-bars:      20;
+  --fdg-z-panel:     10;     /* overlay panel sits above the canvas          */
   --fdg-z-popover:   100;
   --fdg-z-modal:     1000;
 

@@ -59,35 +59,42 @@ export const MENUS = [
     label: "File",
     items: [
       { label: "New", action: "file.new", shortcut: "Ctrl+N", icon: "file-plus" },
-      { label: "Open…", action: "file.open", shortcut: "Ctrl+O", icon: "folder-open" },
-      { separator: true },
+      { label: "Open", action: "file.open", shortcut: "Ctrl+O", icon: "folder-open" },
       { label: "Save", action: "file.save", shortcut: "Ctrl+S", icon: "save" },
-      { label: "Save As…", action: "file.saveAs", shortcut: "Ctrl+Shift+S" },
+      { separator: true },
+      { label: "SVG Image", action: "export.svg", icon: "braces" },
+      { label: "PNG Image", action: "export.png", icon: "image" },
+      { label: "PDF (Print)", action: "export.pdf", icon: "printer" },
+      { separator: true },
+      // Not direct code exports: these open a window explaining how to include
+      // the exported figure in LaTeX / Typst.
+      { label: "Use in Typst", action: "export.cetz", icon: "code" },
+      { label: "Use in LaTeX", action: "export.tikz", icon: "code" },
     ],
   },
   {
     label: "Edit",
     items: [
       { label: "Undo", action: "edit.undo", shortcut: "Ctrl+Z", icon: "undo" },
-      { label: "Redo", action: "edit.redo", shortcut: "Ctrl+Y", icon: "redo" },
+      { label: "Redo", action: "edit.redo", shortcut: "Ctrl+Shift+Z", icon: "redo" },
       { separator: true },
       { label: "Delete Selection", action: "edit.deleteSelection", shortcut: "Delete" },
     ],
   },
   {
-    label: "Export",
+    label: "View",
     items: [
-      { label: "LaTeX (TikZ)", action: "export.tikz", shortcut: "Ctrl+Shift+L", icon: "code" },
-      { label: "Typst (CeTZ)", action: "export.cetz", shortcut: "Ctrl+Shift+T", icon: "code" },
+      { label: "Center page", action: "view.centerpage", shortcut: "Alt+c" },
       { separator: true },
-      { label: "SVG Image", action: "export.svg", icon: "image" },
-      { label: "JSON Project", action: "export.json", icon: "braces" },
+      { label: "Reset zoom", action: "view.resetzoom" },
+      { label: "Zoom: 100%", action: "view.zoom100", shortcut: "Alt+r" },
+      { label: "Zoom: +10%", action: "view.zoom10p", shortcut: "Alt+i" },
+      { label: "Zoom: -10%", action: "view.zoom10m", shortcut: "Alt+o" },
     ],
   },
   {
-    label: "Settings",
+    label: "Theme",
     items: [
-      { header: true, label: "Theme" },
       { label: "Light", action: "settings.setTheme", value: "light", group: "theme" },
       { label: "Dark", action: "settings.setTheme", value: "dark", group: "theme" },
       { label: "System", action: "settings.setTheme", value: "system", group: "theme", checked: true },

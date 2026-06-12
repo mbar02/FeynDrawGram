@@ -20,10 +20,11 @@
  *     scene-derived target can be toggled on its own. The user can have BOTH
  *     a grid snap AND object snaps active simultaneously.
  *
- * A single `snapThreshold` (in SCREEN pixels) controls the snap radius. The
- * snap engine converts it to scene units exactly once per call by dividing
- * by zoom, so the snap "feel" is constant across zoom levels — and zooming
- * in to snap more precisely just works.
+ * The snap radius is a FIXED constant (`SNAP_RADIUS_PX`, in SCREEN pixels,
+ * defined in ui/snap/engine.ts — no longer user-configurable). The snap engine
+ * converts it to scene units once per call by dividing by zoom, so the snap
+ * "feel" is constant across zoom levels — and zooming in to snap more precisely
+ * just works.
  * ========================================================================== */
 
 import type { Point } from "../core/geometry.js";
@@ -102,14 +103,9 @@ export interface ViewStateData {
   gridSnap: GridSnapMode;
   /** Per-category flags for object-derived snap targets. */
   objectSnap: ObjectSnapFlags;
-  /**
-   * Snap threshold in screen pixels. The engine converts this to scene units
-   * exactly once per snap call (dividing by zoom), so the snap "feel" stays
-   * constant regardless of zoom level — and "zooming in to snap more
-   * precisely" works naturally.
-   */
-  snapThreshold: number;
 }
+// NOTE: the snap radius is no longer user-configurable — it's a fixed constant
+// (`SNAP_RADIUS_PX` in ui/snap/engine.ts), so it left ViewState entirely.
 
 /* -------------------------------------------------------------------------- */
 /* Defaults and limits                                                         */
@@ -120,7 +116,10 @@ export const ZOOM_MIN = 0.05;
 /** Maximum allowed zoom factor. Above this, zooming is capped. */
 export const ZOOM_MAX = 20;
 
-/** localStorage key for persisted view state, scoped by app version. */
+/** localStorage key for persisted view state, scoped by app version. NOTE:
+ *  bump this only on a real release — persisted flags from an old session
+ *  mask new DEFAULTS until then (pre-release, the owner just clears the
+ *  browser's app data instead). */
 const STORAGE_KEY = "fdg.viewState.v2.0.0";
 
 /** Width of the A4 page preview, in scene units (72 dpi: 595 × 842). */
@@ -154,7 +153,6 @@ const DEFAULTS: ViewStateData = {
     markerCenters: true,
     bezierTangentHandles: false,
   },
-  snapThreshold: 12,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -288,6 +286,7 @@ function isViewStateData(v: unknown): v is ViewStateData {
   const os = o.objectSnap as Record<string, unknown>;
   const flagKeys: (keyof ObjectSnapFlags)[] = [
     "nodeCenters",
+    "nodeBorders",
     "edgeEndpoints",
     "edgeMidpoints",
     "arcCenters",
@@ -298,6 +297,5 @@ function isViewStateData(v: unknown): v is ViewStateData {
   for (const k of flagKeys) {
     if (typeof os[k] !== "boolean") return false;
   }
-  if (typeof o.snapThreshold !== "number") return false;
   return true;
 }

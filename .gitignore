@@ -1,10 +1,18 @@
 .DS_Store
 
+# AI support
+CLAUDE.md
+SESSION_SUMMARY.md
+
 # Compiled TypeScript output (regenerated with `tsc`)
 webapp/js/
 
 # Code generated from config/menu.yaml (regenerated with `npm run codegen`)
 webapp/ts/generated/
+
+# Generated app shell — built from index.template.html by `npm run codegen`.
+# The hand-written HTML source is webapp/index.template.html.
+webapp/index.html
 
 # Clean deploy folder (regenerated with `npm run dist`)
 webapp/dist/

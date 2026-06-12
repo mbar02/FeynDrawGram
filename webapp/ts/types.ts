@@ -9,14 +9,14 @@
 import type { ObjectType } from "./core/objects.js";
 
 /**
- * Identifiers of the toolbar tools. DERIVED from the schema: there is exactly
- * one tool per scene object type, plus "select" (which creates nothing). This
- * removes the old hand-maintained list — adding a scene type adds its tool.
+ * Identifiers of the toolbar tools. One tool per scene object type, plus the
+ * non-creating navigation tools "select" and "pan" (grab-to-move the view).
+ * Adding a scene type adds its tool.
  *
  * Quick presets (e.g. a wavy edge = "photon") are NOT tools: they live in
  * ts/core/presets.ts and are offered by a separate contextual menu.
  */
-export type ToolId = "select" | ObjectType;
+export type ToolId = "select" | "pan" | ObjectType;
 
 /** Color theme mode chosen by the user. */
 export type ThemeMode = "light" | "dark" | "system";

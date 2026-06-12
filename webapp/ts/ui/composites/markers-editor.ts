@@ -147,12 +147,15 @@ export function createMarkersEditor(
     });
     entry.appendChild(compositeRow("Position %", pos));
 
-    const orient = checkboxInput(marker.orientToTangent);
-    orient.addEventListener("change", () => {
-      current[idx] = { ...current[idx]!, orientToTangent: orient.checked };
+    const orient = checkboxInput(
+      "Orient to tangent",
+      marker.orientToTangent,
+      (cb: HTMLInputElement) => {
+      current[idx] = { ...current[idx]!, orientToTangent: cb.checked };
       emit();
-    });
-    entry.appendChild(compositeRow("Orient to tangent", orient));
+    }
+    );
+    entry.appendChild(orient);
 
     const off = numberInput(marker.angleOffset, { step: 1 });
     off.addEventListener("change", () => {

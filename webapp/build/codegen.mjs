@@ -8,12 +8,16 @@
  *   - toolbar:  config/menu.yaml  (still YAML for now).
  *
  * Output:
- *   1. STATIC MARKUP written DIRECTLY into index.html, between markers:
+ *   1. index.html, GENERATED from index.template.html (the hand-written
+ *      source, which contains only non-generated markup) by filling the
+ *      marker sections:
  *        <!-- FDG:MENUBAR:START -->   ... menubar buttons ...   <!-- ...:END -->
  *        <!-- FDG:TOOLBAR:START -->   ... toolbar buttons ...   <!-- ...:END -->
  *        <!-- FDG:DROPDOWNS:START --> ... dropdown panels ...   <!-- ...:END -->
- *      The menus are present in the HTML on load; the TypeScript only attaches
- *      behavior, it does NOT build menu markup at runtime.
+ *      index.html is a BUILD ARTIFACT (gitignored) — never edited by hand;
+ *      the template is the only HTML source. The menus are present in the
+ *      HTML on load; the TypeScript only attaches behavior, it does NOT
+ *      build menu markup at runtime.
  *
  *   2. TYPED DATA modules in ts/generated/ (data, not markup):
  *        menu.gen.ts        entry-id -> action key + shortcut tables.
@@ -38,6 +42,9 @@ const ROOT = resolve(__dirname, "..");
 const CONFIG = resolve(ROOT, "config/menu.yaml");
 const MENUS_TS = resolve(ROOT, "ts/core/menus.ts");
 const OUT_DIR = resolve(ROOT, "ts/generated");
+/** The hand-written HTML source (only non-generated markup + empty markers). */
+const TEMPLATE_HTML = resolve(ROOT, "index.template.html");
+/** The generated output the browser loads (gitignored build artifact). */
 const INDEX_HTML = resolve(ROOT, "index.html");
 
 /**
@@ -64,8 +71,8 @@ async function loadMenus() {
 }
 
 /**
- * Replaces the content between a pair of HTML comment markers, in place.
- * Throws if the markers are missing so a broken index.html is caught early.
+ * Replaces the content between a pair of HTML comment markers.
+ * Throws if the markers are missing so a broken template is caught early.
  */
 function injectBetweenMarkers(html, name, inner) {
   const start = `<!-- FDG:${name}:START -->`;
@@ -73,7 +80,9 @@ function injectBetweenMarkers(html, name, inner) {
   const si = html.indexOf(start);
   const ei = html.indexOf(end);
   if (si === -1 || ei === -1 || ei < si) {
-    throw new Error(`codegen: markers FDG:${name}:START/END not found in index.html`);
+    throw new Error(
+      `codegen: markers FDG:${name}:START/END not found in index.template.html`,
+    );
   }
   return (
     html.slice(0, si + start.length) +
@@ -279,11 +288,24 @@ async function main() {
   const menu = genMenu(menubarData);
   const toolbar = genToolbar(yaml.toolbar);
 
-  // 1) Write the STATIC markup into index.html (between the markers).
-  let html = readFileSync(INDEX_HTML, "utf8");
+  // 1) Generate index.html from the hand-written template: fill the marker
+  //    sections with the menubar/toolbar/dropdown markup. The template itself
+  //    is never touched; index.html is a build artifact (gitignored).
+  let html = readFileSync(TEMPLATE_HTML, "utf8");
   html = injectBetweenMarkers(html, "MENUBAR", menu.menubarHtml);
   html = injectBetweenMarkers(html, "TOOLBAR", toolbar.html);
   html = injectBetweenMarkers(html, "DROPDOWNS", menu.dropdownsHtml);
+  // Loud banner so nobody edits the artifact by mistake (dist strips all
+  // comments anyway). It REPLACES the template's own header comment (which
+  // describes the template as the hand-written source — true there, wrong
+  // here); if the template ever loses that header, fall back to inserting
+  // the banner right after the doctype.
+  const banner =
+    "<!-- AUTO-GENERATED from index.template.html by build/codegen.mjs — DO NOT EDIT. -->";
+  const headerRe = /^(<!DOCTYPE html>\n)<!-- ={2,}[\s\S]*?-->\n/;
+  html = headerRe.test(html)
+    ? html.replace(headerRe, `$1${banner}\n`)
+    : html.replace("<!DOCTYPE html>", `<!DOCTYPE html>\n${banner}`);
   writeFileSync(INDEX_HTML, html, "utf8");
 
   // 2) Write the TYPED DATA modules (no markup) into ts/generated/.
@@ -295,7 +317,7 @@ async function main() {
 
   const toolCount = yaml.toolbar.filter((t) => !t.separator).length;
   console.log(
-    `codegen: injected menubar/toolbar/dropdowns into index.html and wrote ` +
+    `codegen: generated index.html from index.template.html and wrote ` +
       `ts/generated/{menu,toolbar}.gen.ts (${menubarData.length} menu groups, ${toolCount} tools)`,
   );
 }

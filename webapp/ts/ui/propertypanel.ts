@@ -23,7 +23,7 @@ import type { FieldDef } from "../core/schema.js";
 import { SCHEMA, type ObjectType } from "../core/objects.js";
 import { presetsFor } from "../core/presets.js";
 import type { ToolId } from "../types.js";
-import type { ToolPresets } from "./tool-presets.js";
+import type { CreationDraft } from "./creation-draft.js";
 import type { Color } from "../core/color.js";
 import type { Point } from "../core/geometry.js";
 import type {
@@ -55,6 +55,10 @@ import { createColorEditor } from "./composites/color-editor.js";
  */
 export interface PanelContext {
   availableEdgeIds(): ReadonlyArray<string>;
+  /** Highlight an edge on the canvas at half alpha WITHOUT selecting it (null
+   *  clears). Used by the Path edge-list editor on row hover so the user can
+   *  see which edge a row refers to without switching the panel to that edge. */
+  highlightEdge?(id: string | null): void;
 }
 
 /**
@@ -118,14 +122,14 @@ export class PropertyPanel {
   constructor(
     private readonly container: HTMLElement,
     private readonly model: SelectionModel,
-    private readonly toolPresets: ToolPresets,
+    private readonly draft: CreationDraft,
     private readonly context: PanelContext = { availableEdgeIds: () => [] },
   ) {
     this.model.onSelectionChange(() => this.render());
-    // The preset bar tracks the active preset for the current tool — when
-    // it changes (e.g. another component sets a preset programmatically),
-    // the panel re-renders so the dropdown reflects the new value.
-    this.toolPresets.subscribe(() => this.render());
+    // NOTE: we deliberately do NOT subscribe to the draft. The panel edits the
+    // draft itself (creation mode) and re-renders explicitly when needed (tool
+    // change, preset apply); subscribing would rebuild a field mid-edit. The
+    // draft's subscribers are the tools, which refresh their live preview.
     this.render();
   }
 
@@ -136,16 +140,27 @@ export class PropertyPanel {
     this.render();
   }
 
-  /** Rebuilds the panel for the current selection. */
+  /**
+   * Rebuilds the panel. Two TARGETS, decided here:
+   *   - CREATION mode: a creator tool (node/edge) is active with NO selection —
+   *     edit the CREATION DRAFT (the next object's settings) + live preview.
+   *   - EXISTING mode: one or more objects selected — edit those objects.
+   * The preset bar reflects the target's type in both cases.
+   */
   render(): void {
     const selection = this.model.getSelection();
     this.container.innerHTML = "";
 
-    // Preset bar at the top, when the current tool has presets — even
-    // with no selection or a heterogeneous one, so the user can pick a
-    // preset before drawing.
-    const bar = this.buildPresetBar();
+    const creationType = this.creationType(selection);
+    // Preset bar target: the creation type, or the selection's common type.
+    const presetType = creationType ?? homogeneousType(selection);
+    const bar = this.buildPresetBar(presetType);
     if (bar !== null) this.container.appendChild(bar);
+
+    if (creationType !== null) {
+      this.renderCreation(creationType);
+      return;
+    }
 
     if (selection.length === 0) {
       this.container.appendChild(emptyState("No object selected."));
@@ -160,29 +175,60 @@ export class PropertyPanel {
       return;
     }
 
+    const ids = selection.map((o) => o.id);
     for (const field of fields) {
       const value = sharedValue(selection, field.key);
-      this.container.appendChild(this.renderRow(field, value, selection));
+      this.container.appendChild(
+        this.renderRow(field, value, (v) =>
+          this.model.applyProperty(ids, field.key, v),
+        ),
+      );
     }
   }
 
   /**
-   * Builds the preset dropdown for the current tool, or returns null if
-   * the tool has no presets (Select tool included). Selecting a preset:
-   *   (a) stores it as the active preset for that tool, so subsequent
-   *       create-* calls from the tool's handler apply it;
-   *   (b) if the current selection is non-empty and every selected
-   *       object's type matches the tool's type, applies the preset's
-   *       `values` to ALL selected objects as one patch per field.
-   *
-   * Building the bar uses `presetsFor(tool)` which is empty for tools
-   * without presets — in that case we skip the bar entirely so the
-   * panel stays compact.
+   * The object type whose CREATION DRAFT the panel should edit, or null when we
+   * should edit the selection instead. Creation mode is entered only when a
+   * node/edge tool is active AND nothing is selected.
    */
-  private buildPresetBar(): HTMLElement | null {
-    if (this.currentTool === "select") return null;
-    const tool = this.currentTool;
-    const presets = presetsFor(tool);
+  private creationType(selection: SelectedObject[]): "node" | "edge" | null {
+    if (selection.length > 0) return null;
+    if (this.currentTool === "node" || this.currentTool === "edge") {
+      return this.currentTool;
+    }
+    return null;
+  }
+
+  /** Renders the editable fields of `type`, bound to the creation draft. */
+  private renderCreation(type: "node" | "edge"): void {
+    const hint = document.createElement("p");
+    hint.className = "fdg-panel-hint";
+    hint.textContent = `New ${type}: these settings apply to the next one you draw, not to existing objects.`;
+    this.container.appendChild(hint);
+
+    const values = this.draft.get(type);
+    // intersectFields over a single type yields exactly its editable fields.
+    for (const field of intersectFields([type])) {
+      const value = values[field.key] as CellValue;
+      this.container.appendChild(
+        this.renderRow(field, value, (v) => this.draft.set(type, field.key, v)),
+      );
+    }
+  }
+
+  /**
+   * Builds the preset dropdown for `presetType` (the panel's current target
+   * type), or null when there's no target or it has no presets. A preset is a
+   * one-shot RESET-to-defaults action: selecting one
+   *   (a) overwrites the creation DRAFT for that type (so the next object +
+   *       the live preview take the preset's look);
+   *   (b) if objects of that type are selected, also patches them.
+   * The dropdown resets to its placeholder afterward (no persistent "active"
+   * state — the draft IS the state, and it diverges as the user edits fields).
+   */
+  private buildPresetBar(presetType: ObjectType | null): HTMLElement | null {
+    if (presetType === null) return null;
+    const presets = presetsFor(presetType);
     if (presets.length === 0) return null;
 
     const wrap = document.createElement("div");
@@ -190,46 +236,41 @@ export class PropertyPanel {
 
     const label = document.createElement("span");
     label.className = "fdg-prop-row__label";
-    label.textContent = `Preset (${tool})`;
+    label.textContent = "Preset";
 
     const select = document.createElement("select");
-    // First entry is the explicit "no preset" — selecting it clears the
-    // active preset for the tool but does NOT touch the current selection.
-    const none = document.createElement("option");
-    none.value = "";
-    none.textContent = "— none —";
-    select.appendChild(none);
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "— apply preset… —";
+    select.appendChild(placeholder);
     for (let i = 0; i < presets.length; i++) {
-      const p = presets[i]!;
       const opt = document.createElement("option");
       opt.value = String(i);
-      opt.textContent = p.label;
+      opt.textContent = presets[i]!.label;
       select.appendChild(opt);
     }
-
-    // Sync the dropdown with the active preset.
-    const active = this.toolPresets.getForTool(tool);
-    select.value =
-      active === null ? "" : String(presets.findIndex((p) => p === active));
 
     select.addEventListener("change", () => {
       const idx = select.value === "" ? -1 : parseInt(select.value, 10);
       const preset = idx >= 0 ? (presets[idx] ?? null) : null;
-      this.toolPresets.set(tool, preset);
-
-      // Apply to current selection if compatible AND a real preset is set.
+      select.selectedIndex = 0; // one-shot apply: snap back to the placeholder
       if (preset === null) return;
-      const sel = this.model.getSelection();
-      if (sel.length === 0) return;
-      if (!sel.every((o) => o.type === tool)) return;
-      // Apply each field of the preset's `values` as a single-field patch
-      // per object. Reuses the SelectionModel's batched apply path so the
-      // engine receives one update_* call per (object, field) pair.
-      const ids = sel.map((o) => o.id);
       const values = preset.values as Record<string, PropValue>;
-      for (const [k, v] of Object.entries(values)) {
-        this.model.applyProperty(ids, k, v);
+
+      // (a) the to-be-created object + its preview.
+      this.draft.applyValues(presetType, values);
+
+      // (b) existing objects of this type, if any are selected.
+      const sel = this.model.getSelection();
+      if (sel.length > 0 && sel.every((o) => o.type === presetType)) {
+        const ids = sel.map((o) => o.id);
+        for (const [k, v] of Object.entries(values)) {
+          this.model.applyProperty(ids, k, v);
+        }
       }
+
+      // Reflect the new draft in the creation-mode fields below.
+      this.render();
     });
 
     wrap.appendChild(label);
@@ -237,11 +278,15 @@ export class PropertyPanel {
     return wrap;
   }
 
-  /** Builds a single label + control row. */
+  /**
+   * Builds a single label + control row. `apply` commits the new value to the
+   * panel's current target (the selection, or the creation draft) — the row
+   * itself is agnostic about which.
+   */
   private renderRow(
     field: KeyedField,
     value: CellValue,
-    selection: SelectedObject[],
+    apply: (v: PropValue) => void,
   ): HTMLElement {
     const row = document.createElement("div");
     row.className = "fdg-prop-row";
@@ -254,8 +299,8 @@ export class PropertyPanel {
     controlWrap.className = "fdg-prop-row__control";
 
     // Composite fields get a dedicated editor that emits the FULL composite
-    // value on change; we forward it to applyProperty as a single-field patch.
-    const composite = this.buildCompositeEditor(field, value, selection);
+    // value on change; we forward it to `apply` as a single-field commit.
+    const composite = this.buildCompositeEditor(field, value, apply);
     if (composite !== null) {
       controlWrap.appendChild(composite);
       row.append(label, controlWrap);
@@ -263,8 +308,8 @@ export class PropertyPanel {
     }
 
     // Flat scalar fields: build a single input, read it via readInput on
-    // change, send to applyProperty. The "mixed" empty state for the shared
-    // value clears the moment the user touches the control.
+    // change, then commit. The "mixed" empty state for the shared value clears
+    // the moment the user touches the control.
     const input = buildInput(field.def, value);
     controlWrap.appendChild(input);
     if (value === MIXED) input.classList.add("is-mixed");
@@ -272,11 +317,7 @@ export class PropertyPanel {
       const v = readInput(field.def, input);
       if (v === undefined) return;
       input.classList.remove("is-mixed");
-      this.model.applyProperty(
-        selection.map((o) => o.id),
-        field.key,
-        v,
-      );
+      apply(v);
     });
 
     row.append(label, controlWrap);
@@ -286,21 +327,14 @@ export class PropertyPanel {
   /**
    * Returns the DOM element of a composite editor for this field, or null
    * when the field is a flat scalar (handled by buildInput). Wires the
-   * editor's onChange to applyProperty so a change anywhere inside the
-   * composite is committed to the engine as a single-field patch.
+   * editor's onChange to `apply` so a change anywhere inside the composite is
+   * committed as a single-field value.
    */
   private buildCompositeEditor(
     field: KeyedField,
     value: CellValue,
-    selection: SelectedObject[],
+    apply: (v: PropValue) => void,
   ): HTMLElement | null {
-    const apply = (v: PropValue): void => {
-      this.model.applyProperty(
-        selection.map((o) => o.id),
-        field.key,
-        v,
-      );
-    };
     // When the selection is MIXED for a composite we don't seed the editor
     // with any particular value — we use the field's declared default if any,
     // or the engine-side sensible default otherwise. Editing then commits the
@@ -380,7 +414,10 @@ export class PropertyPanel {
       case "edges": {
         const ed = createEdgesEditor(
           seed<ReadonlyArray<EdgeRef>>(field.def.default ?? []),
-          { availableEdgeIds: this.context.availableEdgeIds() },
+          {
+            availableEdgeIds: this.context.availableEdgeIds(),
+            highlightEdge: this.context.highlightEdge ?? (() => {}),
+          },
         );
         ed.onChange((v) => apply(v));
         return ed.element;
@@ -426,6 +463,16 @@ export function intersectFields(types: ObjectType[]): KeyedField[] {
     if (sharedByAll) result.push({ key, def });
   }
   return result;
+}
+
+/**
+ * The single object type shared by every selected object, or null if the
+ * selection is empty or mixes types. Used to pick the preset bar's target.
+ */
+function homogeneousType(selection: SelectedObject[]): ObjectType | null {
+  if (selection.length === 0) return null;
+  const t = selection[0]!.type;
+  return selection.every((o) => o.type === t) ? t : null;
 }
 
 /**

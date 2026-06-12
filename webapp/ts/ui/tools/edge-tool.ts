@@ -1,59 +1,135 @@
 /* =============================================================================
- * ui/tools/edge-tool.ts — Two-click edge creation with a follow-cursor ghost
+ * ui/tools/edge-tool.ts — Edge creation: two-click OR drag, with a live preview
  * -----------------------------------------------------------------------------
- * First click records the start point and shows a faint line from start to
- * the cursor; second click commits the edge and clears the ghost. Escape
- * cancels at any time. Switching tool also cancels (onDeactivate).
+ * Two ways to draw an edge, both supported (owner spec):
+ *
+ *   - TWO-CLICK: click to place the start (a live preview then follows the
+ *     cursor), move, click again to place the end → commits the edge.
+ *   - DRAG: press at the start, drag, release at the end → commits the edge.
+ *
+ * They share one state machine. On pointer-up we measure the travel since the
+ * matching pointer-down: a real move (≥ EDGE_DRAG_THRESHOLD) commits the edge
+ * (drag, or the closing click of a two-click that happened to move); a no-move
+ * release is a CLICK — the FIRST click places the start and waits, a later
+ * click closes the edge. Escape cancels; switching tool also cancels.
+ *
+ * The edge is built entirely from the CREATION DRAFT (curvature / stroke / line
+ * type / multiplicity / markers) and committed with `addObjectAt(…, 0)` —
+ * inserted at the BOTTOM of the stacking order — in one undo
+ * step. PREVIEW: while drawing, the ghost is the ACTUAL edge — real line type,
+ * stroke and markers, sampled live — so it's a true WYSIWYG of what will be
+ * created. It also refreshes when the draft changes (field edit / preset).
+ *
+ * Points arrive already snapped (CanvasInput.toScene). Pointer capture is taken
+ * on press so a drag keeps tracking if the cursor leaves the SVG.
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";
-import type { EdgePatch, Scene } from "../../generated/wasm/engine.js";
+import type {
+  Curvature,
+  CurveMarker,
+  LineType,
+  Multiplicity,
+  Scene,
+  SceneObject,
+  Stroke,
+} from "../../generated/wasm/engine.js";
 import type { ToolHandler } from "../canvas-input.js";
-import type { ToolPresets } from "../tool-presets.js";
+import type { CreationDraft } from "../creation-draft.js";
+import { buildEdgePreview, type EdgePreviewInput } from "../svg-renderer.js";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
+/** Pointer travel (scene units) past which a press→release is a DRAG, not a
+ *  click. Matches NodeTool's threshold. */
+const EDGE_DRAG_THRESHOLD = 2;
+
+/** Opacity of the live preview, so it reads as a ghost rather than a real edge. */
+const PREVIEW_OPACITY = "0.7";
 
 export class EdgeTool implements ToolHandler {
   readonly id = "edge" as const;
 
+  /** Placed start point of the edge being drawn (null = nothing started). */
   private start: Point | null = null;
-  private ghostLine: SVGLineElement | null = null;
+  /** Down position of the press currently in progress. */
+  private downPos: Point | null = null;
+  /** True when the in-progress press is the one that placed `start`. */
+  private startPlacedThisPress = false;
+  /** Last seen pointer position (scene coords), for the live preview. */
+  private lastPointer: Point | null = null;
+  /** The single live preview element (rebuilt on each refresh). */
+  private ghostEl: SVGGElement | null = null;
+  /** Whether this tool is the active one (guards draft-driven refreshes). */
+  private activeTool = false;
 
   constructor(
     private readonly scene: Scene,
+    /** Canvas SVG — for pointer capture during a drag. */
+    private readonly svg: SVGSVGElement,
     private readonly ghost: SVGGElement,
-    private readonly presets: ToolPresets,
-  ) {}
+    private readonly draft: CreationDraft,
+  ) {
+    this.draft.subscribe(() => {
+      if (this.activeTool) this.refreshGhost();
+    });
+  }
 
-  onPointerDown(p: Point): void {
+  onActivate(): void {
+    this.activeTool = true;
+  }
+
+  onPointerDown(p: Point, ev: PointerEvent): void {
+    if (ev.button !== 0 || ev.ctrlKey) return; // left button only (Ctrl+click = context-menu click)
+    this.downPos = p;
+    this.lastPointer = p;
     if (this.start === null) {
+      // First contact: tentatively place the start. Whether this becomes a
+      // drag or the first of two clicks is decided on pointer-up.
       this.start = p;
-      this.ghostLine = this.makeGhost(p);
-      this.ghost.appendChild(this.ghostLine);
+      this.startPlacedThisPress = true;
+      this.refreshGhost();
     } else {
-      // Same pattern as NodeTool: create the edge with default geometry,
-      // then apply the active preset (if any) as a single-gesture follow-
-      // up so undo collapses "draw edge with preset" into one step.
-      const preset = this.presets.get("edge");
-      if (preset === null) {
-        this.scene.createEdge(this.start, p);
-      } else {
-        this.scene.beginGesture();
-        try {
-          const id = this.scene.createEdge(this.start, p);
-          this.scene.updateEdge(id, preset.values as EdgePatch);
-        } finally {
-          this.scene.endGesture();
-        }
-      }
-      this.cancel();
+      // A start is already placed (two-click mode); this press will close it.
+      this.startPlacedThisPress = false;
+    }
+    try {
+      this.svg.setPointerCapture(ev.pointerId);
+    } catch {
+      /* capture may fail; the gesture still works over the SVG */
     }
   }
 
   onPointerMove(p: Point): void {
-    if (this.ghostLine === null) return;
-    this.ghostLine.setAttribute("x2", String(p.x));
-    this.ghostLine.setAttribute("y2", String(p.y));
+    this.lastPointer = p;
+    if (this.start !== null) this.refreshGhost();
+  }
+
+  onPointerUp(p: Point, ev: PointerEvent): void {
+    try {
+      this.svg.releasePointerCapture(ev.pointerId);
+    } catch {
+      /* may already be released */
+    }
+    if (this.start === null || this.downPos === null) return;
+
+    const moved =
+      Math.hypot(p.x - this.downPos.x, p.y - this.downPos.y) >=
+      EDGE_DRAG_THRESHOLD;
+
+    if (moved) {
+      // DRAG (or a closing click that moved): commit start → release point.
+      this.commit(this.start, p);
+      return;
+    }
+    // No-move release → a CLICK.
+    if (this.startPlacedThisPress) {
+      // This press just placed the start: it's the FIRST click — keep the
+      // start and wait for the closing click. The preview keeps following.
+      this.downPos = null;
+      this.startPlacedThisPress = false;
+    } else {
+      // The start was placed by an earlier press: this is the closing click.
+      this.commit(this.start, p);
+    }
   }
 
   onKey(ev: KeyboardEvent): boolean {
@@ -65,30 +141,69 @@ export class EdgeTool implements ToolHandler {
   }
 
   onDeactivate(): void {
+    this.activeTool = false;
     this.cancel();
   }
 
   /* -------- internals ------------------------------------------------------ */
 
-  private cancel(): void {
-    if (this.ghostLine !== null) {
-      this.ghostLine.remove();
-      this.ghostLine = null;
-    }
-    this.start = null;
+  /** Creates the edge `a → b` from the draft, inserted at the BOTTOM of the
+   *  stacking order (under the nodes/text it connects) — one undo step. */
+  private commit(a: Point, b: Point): void {
+    const d = this.draft.get("edge");
+    const obj: SceneObject = {
+      type: "edge",
+      id: "",
+      start: a,
+      end: b,
+      curvature: d.curvature as Curvature,
+      stroke: d.stroke as Stroke,
+      lineType: d.lineType as LineType,
+      multiplicity: d.multiplicity as Multiplicity,
+      markers: d.markers as CurveMarker[],
+    };
+    this.scene.addObjectAt(obj, 0);
+    this.cancel();
   }
 
-  private makeGhost(p: Point): SVGLineElement {
-    const line = document.createElementNS(SVG_NS, "line");
-    line.setAttribute("x1", String(p.x));
-    line.setAttribute("y1", String(p.y));
-    line.setAttribute("x2", String(p.x));
-    line.setAttribute("y2", String(p.y));
-    line.setAttribute("stroke", "currentColor");
-    line.setAttribute("stroke-width", "2");
-    line.setAttribute("stroke-dasharray", "4 4");
-    line.setAttribute("opacity", "0.5");
-    line.setAttribute("pointer-events", "none");
-    return line;
+  private cancel(): void {
+    this.clearGhost();
+    this.start = null;
+    this.downPos = null;
+    this.startPlacedThisPress = false;
+  }
+
+  /* -------- preview -------------------------------------------------------- */
+
+  private refreshGhost(): void {
+    if (!this.activeTool || this.start === null || this.lastPointer === null) {
+      return;
+    }
+    const el = buildEdgePreview(this.scene, this.edgeInput(this.start, this.lastPointer));
+    el.setAttribute("opacity", PREVIEW_OPACITY);
+    this.clearGhost();
+    this.ghost.appendChild(el);
+    this.ghostEl = el;
+  }
+
+  private clearGhost(): void {
+    if (this.ghostEl !== null) {
+      this.ghostEl.remove();
+      this.ghostEl = null;
+    }
+  }
+
+  /** The draft's edge visuals over the segment a → b, for the preview. */
+  private edgeInput(a: Point, b: Point): EdgePreviewInput {
+    const d = this.draft.get("edge");
+    return {
+      start: a,
+      end: b,
+      curvature: d.curvature as Curvature,
+      stroke: d.stroke as Stroke,
+      lineType: d.lineType as LineType,
+      multiplicity: d.multiplicity as Multiplicity,
+      markers: d.markers as CurveMarker[],
+    };
   }
 }

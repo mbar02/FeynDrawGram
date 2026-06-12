@@ -26,7 +26,7 @@
 import type { Point } from "../core/geometry.js";
 import type { ToolId } from "../types.js";
 import type { Scene } from "../generated/wasm/engine.js";
-import { computeSnap } from "./snap/index.js";
+import { computeSnap, type SnapStore } from "./snap/index.js";
 import type { ViewState } from "./view-state.js";
 
 /* -------------------------------------------------------------------------- */
@@ -37,6 +37,9 @@ import type { ViewState } from "./view-state.js";
  * What a tool implementation provides to CanvasInput. Every method is
  * optional except `id`: a tool only opts into the events it actually uses.
  *
+ *   onActivate      the tool just became the active one — a creator tool uses
+ *                   this to start tracking the creation draft for its live
+ *                   preview;
  *   onPointerDown   first contact of the pointer with the canvas;
  *   onPointerMove   pointer moves (with or without a button held down);
  *   onPointerUp     pointer is released;
@@ -50,9 +53,14 @@ import type { ViewState } from "./view-state.js";
  */
 export interface ToolHandler {
   readonly id: ToolId;
+  onActivate?(): void;
   onPointerDown?(p: Point, ev: PointerEvent): void;
   onPointerMove?(p: Point, ev: PointerEvent): void;
   onPointerUp?(p: Point, ev: PointerEvent): void;
+  /** The active pointer was cancelled by the browser/OS (no pointerup will
+   *  come) — e.g. a macOS Control+click that fires a contextmenu, or capture
+   *  lost. Handlers should abort any in-progress gesture and clean up ghosts. */
+  onPointerCancel?(): void;
   onKey?(ev: KeyboardEvent): boolean;
   onDeactivate?(): void;
 }
@@ -78,10 +86,13 @@ export class CanvasInput {
     private readonly sceneGroup: SVGGElement,
     /** Editor view state, read by the snap engine on every pointer event. */
     private readonly viewState: ViewState,
+    /** Live snap-target store (kept in sync with the scene by itself). */
+    private readonly snapStore: SnapStore,
   ) {
     this.svg.addEventListener("pointerdown", this.handlePointerDown);
     this.svg.addEventListener("pointermove", this.handlePointerMove);
     this.svg.addEventListener("pointerup", this.handlePointerUp);
+    this.svg.addEventListener("pointercancel", this.handlePointerCancel);
     document.addEventListener("keydown", this.handleKey);
   }
 
@@ -98,6 +109,7 @@ export class CanvasInput {
     if (this.active?.id === tool) return;
     this.active?.onDeactivate?.();
     this.active = this.handlers.get(tool) ?? null;
+    this.active?.onActivate?.();
   }
 
   /* -------- DOM listeners -------------------------------------------------- */
@@ -115,6 +127,10 @@ export class CanvasInput {
   private handlePointerUp = (ev: PointerEvent): void => {
     if (!this.active?.onPointerUp) return;
     this.active.onPointerUp(this.toScene(ev), ev);
+  };
+
+  private handlePointerCancel = (): void => {
+    this.active?.onPointerCancel?.();
   };
 
   private handleKey = (ev: KeyboardEvent): void => {
@@ -138,7 +154,7 @@ export class CanvasInput {
   private toScene(ev: PointerEvent): Point {
     const raw = this.clientToScene(ev.clientX, ev.clientY);
     if (ev.altKey) return raw;
-    const snapped = computeSnap(raw, this.viewState.get(), this.scene);
+    const snapped = computeSnap(raw, this.viewState.get(), this.snapStore);
     return snapped.snapped ? snapped.point : raw;
   }
 

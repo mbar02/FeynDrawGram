@@ -17,6 +17,9 @@ export class SidePanel {
 
     // Collapse/expand individual panel sections.
     this.panel.addEventListener("click", this.handleSectionToggle);
+
+    // Show this menu by default
+    this.app.dataset.panelOpen = String(true);
   }
 
   /** True if the panel is open. */

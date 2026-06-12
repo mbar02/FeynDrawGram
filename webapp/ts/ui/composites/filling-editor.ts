@@ -26,14 +26,14 @@ function defaultPattern(): Pattern {
   // size/spacing chosen to read well across ALL kinds: for lines/crosshatch
   // `size` is the band thickness and `spacing` the gap (period = size+spacing);
   // for dots `size` is the diameter; for checkerboard `size` is the square side
-  // (spacing unused). 6/6 gives clear hatching AND a tidy checker.
+  // (spacing unused). 0.5/6 gives clear hatching AND a tidy checker.
   return {
-    kind: "checkerboard",
-    background: { r: 255, g: 255, b: 255, a: 1 },
+    kind: "lines",
+    background: { r: 170, g: 170, b: 170, a: 1 },
     color: { r: 0, g: 0, b: 0, a: 1 },
-    size: 6,
+    size: 0.5,
     spacing: 6,
-    angle: 0,
+    angle: -45,
   };
 }
 
@@ -42,7 +42,7 @@ function defaultFor(kind: Kind): Filling {
     case "none":
       return { kind: "none" };
     case "color":
-      return { kind: "color", color: { r: 204, g: 204, b: 204, a: 1 } };
+      return { kind: "color", color: { r: 170, g: 170, b: 170, a: 1 } };
     case "pattern":
       return { kind: "pattern", pattern: defaultPattern() };
   }

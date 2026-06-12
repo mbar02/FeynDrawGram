@@ -9,7 +9,6 @@ import type { Point } from "../core/geometry.js";
 
 export interface StatusFields {
   coords: HTMLElement;
-  selection: HTMLElement;
   tool: HTMLElement;
   zoom: HTMLElement;
 }
@@ -20,11 +19,6 @@ export class StatusBar {
   /** Updates the mouse coordinates (integers, canvas system). */
   setCoords(p: Point): void {
     this.fields.coords.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
-  }
-
-  /** Updates the selected object's label (null = none). */
-  setSelection(label: string | null): void {
-    this.fields.selection.textContent = label ?? "—";
   }
 
   /** Updates the active tool name. */

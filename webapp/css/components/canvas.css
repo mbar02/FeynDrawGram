@@ -29,3 +29,11 @@
 .fdg-selected {
   opacity: 0.5;
 }
+
+/* Transient highlight (half alpha) of an edge while its row is hovered in the
+ * Path edge-list editor. Toggled directly on the element by the panel's
+ * `highlightEdge` callback (not the renderer), so it survives between repaints
+ * during a hover. Same dimming as selection — it just marks "this is the one". */
+.fdg-highlight {
+  opacity: 0.5;
+}

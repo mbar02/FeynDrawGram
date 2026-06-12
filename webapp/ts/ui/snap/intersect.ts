@@ -1,84 +1,136 @@
 /* =============================================================================
  * ui/snap/intersect.ts — Pairwise intersections of 1-D snap targets
  * -----------------------------------------------------------------------------
- * Closed-form intersection of every pair of primitive 1-D snap targets the
- * engine knows about: line × line, line × segment, line × arc, segment ×
- * segment, segment × arc, arc × arc. Plus a `null` stub for any pair that
- * involves a Bezier (5c will fill in line×bezier, segment×bezier, arc×bezier,
- * bezier×bezier via Bezier clipping).
+ * One entry point: `intersectAll(a, b)` returns EVERY isolated crossing of the
+ * two curves (a line through a circle has two; a line through a cubic up to
+ * three; an ellipse and a segment up to two...). The snap STORE persists each
+ * crossing as a snap point, so the full list matters — no "nearest to a hint"
+ * shortcut here; the caller decides which crossing wins at query time.
  *
- * Each pair has at most two roots; when two are present, we return the one
- * nearest to the `near` hint (the pointer). When the two curves are
- * coincident on a non-zero measure (parallel collinear lines, overlapping
- * segments, identical/concentric arc on overlapping sweep), we return null
- * — the engine then falls back to the single-curve projection, which is the
- * intuitive behavior for an overlap.
+ * Two layers:
+ *   1. CLOSED-FORM table — line × {line, segment, arc, bezier, ellipse},
+ *      segment × {segment, arc, bezier}, arc × {arc, bezier}. Lines are
+ *      infinite so they MUST be handled here (can't be sampled); with
+ *      line×ellipse in the table, EVERY pair involving a LineTarget is
+ *      covered closed-form.
+ *   2. GENERIC polyline fallback for everything else: any pair not in the
+ *      table (finite curves × ellipse, and bezier×bezier) where BOTH targets
+ *      can sample themselves via `polyline()`. We then intersect the two
+ *      polylines (segment×segment). This is the extensible path: a new FINITE
+ *      1-D target gets intersections with every other finite target for free
+ *      just by implementing `polyline()` — no new pair routine.
  *
- * Dispatch is a small symmetric table indexed by `shape` (the discriminant
- * on `SnapTarget1D`). The dispatcher in `intersect()` handles both A×B and
- * B×A by swapping when needed, so each pair is implemented exactly once.
+ * When the two curves are coincident on a non-zero measure (parallel collinear
+ * lines, overlapping segments, concentric equal-radius arcs), the routines
+ * return [] — an overlap has no isolated crossing; the engine falls back to
+ * the single-curve projection, the intuitive behavior.
+ *
+ * Dispatch is symmetric (canonical order line < segment < arc < bezier <
+ * ellipse); `intersectAll()` swaps A/B so each pair is implemented once.
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";
-import { ArcTarget, BezierTarget, LineTarget, SegmentTarget } from "./primitives.js";
+import {
+  ArcTarget,
+  BezierTarget,
+  EllipseTarget,
+  LineTarget,
+  SegmentTarget,
+} from "./primitives.js";
 import type { Curve1DKind, SnapTarget1D } from "./types.js";
 
 /**
- * Top-level entry: returns the crossing of `a` and `b` closest to `near`,
- * or null if there is no isolated crossing (no intersection, overlap, or
- * one of the curves is a Bezier in 5b).
+ * Top-level entry: returns EVERY isolated crossing of `a` and `b` (empty when
+ * none, when the curves overlap, or when the pair can't be computed).
  */
-export function intersect(
-  a: SnapTarget1D,
-  b: SnapTarget1D,
-  near: Point,
-): Point | null {
-  const pair: readonly [Curve1DKind, Curve1DKind] = [a.shape, b.shape];
-
-  // bezier × bezier: left for future work (requires Bézier clipping).
-  if (pair[0] === "bezier" && pair[1] === "bezier") return null;
-
-  // Ellipse (node borders) participates as a projection-only 1-D target:
-  // we don't compute its crossings, so any pair involving an ellipse returns
-  // null and the engine falls back to perpendicular projection onto it.
-  if (pair[0] === "ellipse" || pair[1] === "ellipse") return null;
-
-  // Canonicalize: the smaller shape (by enum order line < segment < arc < bezier)
-  // goes first, so we only implement one direction per pair. The mapping
-  // is just an ordered tuple; swapping a/b is safe because each routine
-  // is symmetric in its inputs.
+export function intersectAll(a: SnapTarget1D, b: SnapTarget1D): Point[] {
+  // Canonicalize: the smaller shape (by enum order line < segment < arc <
+  // bezier < ellipse) goes first, so we only implement one direction per pair.
+  // Swapping a/b is safe because each routine is symmetric in its inputs.
   if (rank(a.shape) > rank(b.shape)) {
-    return intersect(b, a, near);
+    return intersectAll(b, a);
   }
 
   if (a.shape === "line" && b.shape === "line") {
-    return lineLine(a as LineTarget, b as LineTarget, near);
+    return lineLine(a as LineTarget, b as LineTarget);
   }
   if (a.shape === "line" && b.shape === "segment") {
-    return lineSegment(a as LineTarget, b as SegmentTarget, near);
+    return lineSegment(a as LineTarget, b as SegmentTarget);
   }
   if (a.shape === "line" && b.shape === "arc") {
-    return lineArc(a as LineTarget, b as ArcTarget, near);
+    return lineArc(a as LineTarget, b as ArcTarget);
   }
   if (a.shape === "line" && b.shape === "bezier") {
-    return lineBezier(a as LineTarget, b as BezierTarget, near);
+    return lineBezier(a as LineTarget, b as BezierTarget);
   }
   if (a.shape === "segment" && b.shape === "segment") {
-    return segmentSegment(a as SegmentTarget, b as SegmentTarget, near);
+    return segmentSegment(a as SegmentTarget, b as SegmentTarget);
   }
   if (a.shape === "segment" && b.shape === "arc") {
-    return segmentArc(a as SegmentTarget, b as ArcTarget, near);
+    return segmentArc(a as SegmentTarget, b as ArcTarget);
   }
   if (a.shape === "segment" && b.shape === "bezier") {
-    return segmentBezier(a as SegmentTarget, b as BezierTarget, near);
+    return segmentBezier(a as SegmentTarget, b as BezierTarget);
   }
   if (a.shape === "arc" && b.shape === "arc") {
-    return arcArc(a as ArcTarget, b as ArcTarget, near);
+    return arcArc(a as ArcTarget, b as ArcTarget);
   }
   if (a.shape === "arc" && b.shape === "bezier") {
-    return arcBezier(a as ArcTarget, b as BezierTarget, near);
+    return arcBezier(a as ArcTarget, b as BezierTarget);
   }
-  return null;
+  if (a.shape === "line" && b.shape === "ellipse") {
+    return lineEllipse(a as LineTarget, b as EllipseTarget);
+  }
+
+  // No closed-form pair matched — this covers FINITE curves × ellipse and
+  // bezier×bezier. GENERIC fallback: if both targets can sample themselves as
+  // a polyline (i.e. both are FINITE curves), intersect the two polylines.
+  // This is what makes the system extensible — a new finite 1-D target type
+  // gets intersections with everything "for free" just by implementing
+  // `polyline()`, with no bespoke pair routine added here.
+  if (a.polyline && b.polyline) {
+    return polylineIntersections(a.polyline(), b.polyline());
+  }
+  return [];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Generic polyline intersection (fallback for non-closed-form pairs)          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * ALL crossings of two polylines. O(n·m) over the segments — fine because the
+ * store only pairs object-derived curves, whose sample counts are small and
+ * bounded (32–48 points each).
+ */
+function polylineIntersections(p1: Point[], p2: Point[]): Point[] {
+  const out: Point[] = [];
+  for (let i = 0; i + 1 < p1.length; i++) {
+    const a1 = p1[i]!;
+    const a2 = p1[i + 1]!;
+    for (let j = 0; j + 1 < p2.length; j++) {
+      const x = segSegPoint(a1, a2, p2[j]!, p2[j + 1]!);
+      if (x !== null) out.push(x);
+    }
+  }
+  return out;
+}
+
+/** Intersection point of segments a1→a2 and b1→b2, or null (parallel / no
+ *  overlap within both segments). */
+function segSegPoint(a1: Point, a2: Point, b1: Point, b2: Point): Point | null {
+  const rx = a2.x - a1.x;
+  const ry = a2.y - a1.y;
+  const sx = b2.x - b1.x;
+  const sy = b2.y - b1.y;
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < EPS) return null; // parallel / degenerate
+  const qpx = b1.x - a1.x;
+  const qpy = b1.y - a1.y;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * ry - qpy * rx) / denom;
+  if (t < -EPS || t > 1 + EPS || u < -EPS || u > 1 + EPS) return null;
+  return { x: a1.x + t * rx, y: a1.y + t * ry };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -90,154 +142,91 @@ export function intersect(
  *   a.origin + s*a.dir = b.origin + t*b.dir
  * The cross product of the directions is the determinant; if zero, the
  * lines are parallel — collinear (overlap) or genuinely parallel (no
- * intersection). In both cases we return null per the engine contract.
+ * intersection). In both cases there is no isolated crossing: [].
  */
-function lineLine(a: LineTarget, b: LineTarget, _near: Point): Point | null {
+function lineLine(a: LineTarget, b: LineTarget): Point[] {
   const adx = a.ux;
   const ady = a.uy;
   const bdx = b.ux;
   const bdy = b.uy;
   const det = adx * bdy - ady * bdx;
-  if (Math.abs(det) < EPS) return null; // parallel or collinear
+  if (Math.abs(det) < EPS) return []; // parallel or collinear
   const dx = b.origin.x - a.origin.x;
   const dy = b.origin.y - a.origin.y;
   const s = (dx * bdy - dy * bdx) / det;
-  return { x: a.origin.x + s * adx, y: a.origin.y + s * ady };
+  return [{ x: a.origin.x + s * adx, y: a.origin.y + s * ady }];
 }
 
 /** Line ∩ segment: line/line then check `t in [0,1]` on the segment side. */
-function lineSegment(
-  a: LineTarget,
-  b: SegmentTarget,
-  near: Point,
-): Point | null {
+function lineSegment(a: LineTarget, b: SegmentTarget): Point[] {
   // Reuse lineLine by representing the segment's supporting line as a
   // LineTarget. The segment direction is end - start.
   const dir = { x: b.end.x - b.start.x, y: b.end.y - b.start.y };
   const len = Math.hypot(dir.x, dir.y);
-  if (len === 0) return null;
+  if (len === 0) return [];
   const supporting = new LineTarget(b.start, dir);
-  const p = lineLine(a, supporting, near);
-  if (p === null) return null;
-  // Parameter on segment: t = ((p - start) . dir) / |dir|^2
-  const t = ((p.x - b.start.x) * dir.x + (p.y - b.start.y) * dir.y) / (len * len);
-  if (t < -EPS || t > 1 + EPS) return null;
-  return p;
+  return lineLine(a, supporting).filter((p) => {
+    // Parameter on segment: t = ((p - start) . dir) / |dir|^2
+    const t =
+      ((p.x - b.start.x) * dir.x + (p.y - b.start.y) * dir.y) / (len * len);
+    return t >= -EPS && t <= 1 + EPS;
+  });
 }
 
 /**
  * Line ∩ arc: substitute the line into the circle equation and solve a
- * quadratic. Then keep the roots that fall inside the arc's angular
- * range. Returns the root nearest to `near` (or null if none qualify).
+ * quadratic. Keep the roots that fall inside the arc's angular range.
  */
-function lineArc(a: LineTarget, b: ArcTarget, near: Point): Point | null {
-  const dx = a.ux;
-  const dy = a.uy;
-  const cx = b.center().x;
-  const cy = b.center().y;
+function lineArc(a: LineTarget, b: ArcTarget): Point[] {
   const r = b.radius();
-  if (r <= EPS) return null;
-  // Vector from line origin to circle center.
-  const fx = a.origin.x - cx;
-  const fy = a.origin.y - cy;
-  // |a.origin + s*dir - center|^2 = r^2 →
-  //   (dx^2+dy^2) s^2 + 2(fx*dx+fy*dy) s + (fx^2+fy^2 - r^2) = 0
-  // dir is a unit vector, so the quadratic coefficient is 1.
-  const Bb = 2 * (fx * dx + fy * dy);
-  const Cc = fx * fx + fy * fy - r * r;
-  const disc = Bb * Bb - 4 * Cc;
-  if (disc < -EPS) return null;
-  const sqrtD = Math.sqrt(Math.max(0, disc));
-  const s1 = (-Bb - sqrtD) / 2;
-  const s2 = (-Bb + sqrtD) / 2;
-  const candidates: Point[] = [
-    { x: a.origin.x + s1 * dx, y: a.origin.y + s1 * dy },
-    { x: a.origin.x + s2 * dx, y: a.origin.y + s2 * dy },
-  ];
-  return pickWithinArc(candidates, b, near);
+  if (r <= EPS) return [];
+  return circleRoots(a.origin, { x: a.ux, y: a.uy }, b).filter((p) =>
+    angleInArc(p, b),
+  );
 }
 
 /** Segment ∩ segment: line/line then `t in [0,1]` on BOTH sides. */
-function segmentSegment(
-  a: SegmentTarget,
-  b: SegmentTarget,
-  near: Point,
-): Point | null {
-  const adir = { x: a.end.x - a.start.x, y: a.end.y - a.start.y };
-  const alen = Math.hypot(adir.x, adir.y);
-  if (alen === 0) return null;
-  const bdir = { x: b.end.x - b.start.x, y: b.end.y - b.start.y };
-  const blen = Math.hypot(bdir.x, bdir.y);
-  if (blen === 0) return null;
-  const supA = new LineTarget(a.start, adir);
-  const supB = new LineTarget(b.start, bdir);
-  const p = lineLine(supA, supB, near);
-  if (p === null) return null;
-  const ta = ((p.x - a.start.x) * adir.x + (p.y - a.start.y) * adir.y) / (alen * alen);
-  if (ta < -EPS || ta > 1 + EPS) return null;
-  const tb = ((p.x - b.start.x) * bdir.x + (p.y - b.start.y) * bdir.y) / (blen * blen);
-  if (tb < -EPS || tb > 1 + EPS) return null;
-  return p;
+function segmentSegment(a: SegmentTarget, b: SegmentTarget): Point[] {
+  const x = segSegPoint(a.start, a.end, b.start, b.end);
+  return x === null ? [] : [x];
 }
 
-/** Segment ∩ arc: line/arc with segment-range check on the line side. */
-function segmentArc(a: SegmentTarget, b: ArcTarget, near: Point): Point | null {
+/** Segment ∩ arc: the circle roots, filtered by segment range AND arc range. */
+function segmentArc(a: SegmentTarget, b: ArcTarget): Point[] {
   const dir = { x: a.end.x - a.start.x, y: a.end.y - a.start.y };
   const len = Math.hypot(dir.x, dir.y);
-  if (len === 0) return null;
-  const supporting = new LineTarget(a.start, dir);
-  // Compute both roots on the line, then check both (segment range) AND
-  // (arc range) before picking the nearer to `near`.
-  const cx = b.center().x;
-  const cy = b.center().y;
-  const r = b.radius();
-  if (r <= EPS) return null;
-  const dx = supporting.ux;
-  const dy = supporting.uy;
-  const fx = supporting.origin.x - cx;
-  const fy = supporting.origin.y - cy;
-  const Bb = 2 * (fx * dx + fy * dy);
-  const Cc = fx * fx + fy * fy - r * r;
-  const disc = Bb * Bb - 4 * Cc;
-  if (disc < -EPS) return null;
-  const sqrtD = Math.sqrt(Math.max(0, disc));
-  const sList = [(-Bb - sqrtD) / 2, (-Bb + sqrtD) / 2];
-  const candidates: Point[] = [];
-  for (const s of sList) {
-    const p = {
-      x: supporting.origin.x + s * dx,
-      y: supporting.origin.y + s * dy,
-    };
-    // Segment-range check.
-    const ta = ((p.x - a.start.x) * dir.x + (p.y - a.start.y) * dir.y) / (len * len);
-    if (ta < -EPS || ta > 1 + EPS) continue;
-    candidates.push(p);
-  }
-  return pickWithinArc(candidates, b, near);
+  if (len === 0 || b.radius() <= EPS) return [];
+  return circleRoots(a.start, { x: dir.x / len, y: dir.y / len }, b).filter(
+    (p) => {
+      const t =
+        ((p.x - a.start.x) * dir.x + (p.y - a.start.y) * dir.y) / (len * len);
+      return t >= -EPS && t <= 1 + EPS && angleInArc(p, b);
+    },
+  );
 }
 
 /**
  * Arc ∩ arc: intersection of two circles, then keep the roots that fall
  * inside BOTH arcs' angular ranges. Concentric circles (centers coincide
- * with equal radii) are an "overlap" case → null. Two circles with the
+ * with equal radii) are an "overlap" case → []. Two circles with the
  * same center but different radii don't intersect.
  */
-function arcArc(a: ArcTarget, b: ArcTarget, near: Point): Point | null {
+function arcArc(a: ArcTarget, b: ArcTarget): Point[] {
   const ax = a.center().x;
   const ay = a.center().y;
   const bx = b.center().x;
   const by = b.center().y;
   const ra = a.radius();
   const rb = b.radius();
-  if (ra <= EPS || rb <= EPS) return null;
+  if (ra <= EPS || rb <= EPS) return [];
   const dxc = bx - ax;
   const dyc = by - ay;
   const d = Math.hypot(dxc, dyc);
-  // Concentric: overlap (return null) if radii match, no intersection otherwise.
-  if (d < EPS) return null;
+  // Concentric: overlap (no isolated crossing) if radii match, disjoint else.
+  if (d < EPS) return [];
   // No intersection if circles are too far apart or one contains the other.
-  if (d > ra + rb + EPS) return null;
-  if (d < Math.abs(ra - rb) - EPS) return null;
+  if (d > ra + rb + EPS) return [];
+  if (d < Math.abs(ra - rb) - EPS) return [];
   // Distance from a.center to the chord between the two intersection points.
   const aProj = (ra * ra - rb * rb + d * d) / (2 * d);
   const hSq = ra * ra - aProj * aProj;
@@ -253,12 +242,74 @@ function arcArc(a: ArcTarget, b: ArcTarget, near: Point): Point | null {
     { x: baseX + h * px, y: baseY + h * py },
     { x: baseX - h * px, y: baseY - h * py },
   ];
-  // Keep candidates that fall inside BOTH arcs' angular ranges.
-  const insideBoth = candidates.filter(
-    (c) => angleInArc(c, a) && angleInArc(c, b),
-  );
-  if (insideBoth.length === 0) return null;
-  return nearest(insideBoth, near);
+  return candidates.filter((c) => angleInArc(c, a) && angleInArc(c, b));
+}
+
+/**
+ * Line ∩ (rotated) ellipse, closed form. Map the line into the frame where the
+ * ellipse is the UNIT CIRCLE — translate by −center, rotate by −rotation,
+ * scale by (1/rx, 1/ry); the affine map sends `origin + t·u` to `q0 + t·d`
+ * with the SAME parameter t — then solve |q0 + t·d|² = 1 and map the roots
+ * back as world points `origin + t·u`. This is the pair the polyline fallback
+ * can never cover (an infinite line has no polyline), and what makes lazy
+ * GRID lines cross elliptical node borders.
+ */
+function lineEllipse(a: LineTarget, b: EllipseTarget): Point[] {
+  if (b.rx <= EPS || b.ry <= EPS) return [];
+  const c = Math.cos(-b.rotationRad);
+  const s = Math.sin(-b.rotationRad);
+  // World → unit-circle frame (rotate by −rotation, then scale half-axes away).
+  const toUnit = (x: number, y: number): Point => ({
+    x: (x * c - y * s) / b.rx,
+    y: (x * s + y * c) / b.ry,
+  });
+  const q0 = toUnit(a.origin.x - b.center.x, a.origin.y - b.center.y);
+  const d = toUnit(a.ux, a.uy); // linear part only: directions don't translate
+  const A = d.x * d.x + d.y * d.y;
+  if (A < EPS * EPS) return [];
+  const B = 2 * (q0.x * d.x + q0.y * d.y);
+  const C = q0.x * q0.x + q0.y * q0.y - 1;
+  const disc = B * B - 4 * A * C;
+  if (disc < -EPS) return [];
+  const sqrtD = Math.sqrt(Math.max(0, disc));
+  const t1 = (-B - sqrtD) / (2 * A);
+  const out: Point[] = [
+    { x: a.origin.x + t1 * a.ux, y: a.origin.y + t1 * a.uy },
+  ];
+  // Tangency yields one root, not two coincident ones.
+  if (sqrtD > EPS) {
+    const t2 = (-B + sqrtD) / (2 * A);
+    out.push({ x: a.origin.x + t2 * a.ux, y: a.origin.y + t2 * a.uy });
+  }
+  return out;
+}
+
+/**
+ * Roots of |origin + s·dir − center(arc)|² = r² for a UNIT direction `dir` —
+ * the (up to two) points where the supporting line crosses the arc's circle.
+ * Shared by lineArc and segmentArc; range filters are applied by the callers.
+ */
+function circleRoots(origin: Point, dir: Point, arc: ArcTarget): Point[] {
+  const cx = arc.center().x;
+  const cy = arc.center().y;
+  const r = arc.radius();
+  const fx = origin.x - cx;
+  const fy = origin.y - cy;
+  // dir is unit, so the quadratic coefficient is 1:
+  //   s² + 2(f·dir)s + (|f|² − r²) = 0
+  const Bb = 2 * (fx * dir.x + fy * dir.y);
+  const Cc = fx * fx + fy * fy - r * r;
+  const disc = Bb * Bb - 4 * Cc;
+  if (disc < -EPS) return [];
+  const sqrtD = Math.sqrt(Math.max(0, disc));
+  const s1 = (-Bb - sqrtD) / 2;
+  const s2 = (-Bb + sqrtD) / 2;
+  const out: Point[] = [
+    { x: origin.x + s1 * dir.x, y: origin.y + s1 * dir.y },
+  ];
+  // Tangency (disc ≈ 0) yields one root, not two coincident ones.
+  if (sqrtD > EPS) out.push({ x: origin.x + s2 * dir.x, y: origin.y + s2 * dir.y });
+  return out;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -320,72 +371,59 @@ function bezierZeros(b: BezierTarget, f: (pt: Point) => number): Point[] {
 }
 
 /**
- * Line ∩ Bezier: find t values where B(t) crosses the supporting line.
- * The scalar signed-distance from a point to the line is
- *   g(p) = (p - origin) · perp,   perp = (−uy, ux).
- * We find sign changes of g(B(t)) on [0,1] and bisect each.
+ * Line ∩ Bezier: ALL t values where B(t) crosses the line. The scalar
+ * signed-distance from a point to the line is
+ *   g(p) = (p - origin) · perp,   perp = (−uy, ux);
+ * we find every sign change of g(B(t)) on [0,1] and bisect each.
  */
-function lineBezier(a: LineTarget, b: BezierTarget, near: Point): Point | null {
+function lineBezier(a: LineTarget, b: BezierTarget): Point[] {
   const ox = a.origin.x;
   const oy = a.origin.y;
   const nx = -a.uy; // perpendicular to the line's direction
   const ny = a.ux;
-  const pts = bezierZeros(b, (p) => (p.x - ox) * nx + (p.y - oy) * ny);
-  if (pts.length === 0) return null;
-  return nearest(pts, near);
+  return bezierZeros(b, (p) => (p.x - ox) * nx + (p.y - oy) * ny);
 }
 
 /**
  * Segment ∩ Bezier: like lineBezier, but keeps only crossings whose foot
  * on the supporting line lies within the segment's extent.
  */
-function segmentBezier(
-  a: SegmentTarget,
-  b: BezierTarget,
-  near: Point,
-): Point | null {
+function segmentBezier(a: SegmentTarget, b: BezierTarget): Point[] {
   const dx = a.end.x - a.start.x;
   const dy = a.end.y - a.start.y;
   const len2 = dx * dx + dy * dy;
-  if (len2 < EPS * EPS) return null;
+  if (len2 < EPS * EPS) return [];
   const len = Math.sqrt(len2);
   const nx = -dy / len;
   const ny = dx / len;
   const ox = a.start.x;
   const oy = a.start.y;
 
-  const pts = bezierZeros(
-    b,
-    (p) => (p.x - ox) * nx + (p.y - oy) * ny,
-  ).filter((p) => {
-    // Keep only if the crossing point is within the segment's range.
-    const t = ((p.x - a.start.x) * dx + (p.y - a.start.y) * dy) / len2;
-    return t >= -EPS && t <= 1 + EPS;
-  });
-
-  if (pts.length === 0) return null;
-  return nearest(pts, near);
+  return bezierZeros(b, (p) => (p.x - ox) * nx + (p.y - oy) * ny).filter(
+    (p) => {
+      // Keep only if the crossing point is within the segment's range.
+      const t = ((p.x - a.start.x) * dx + (p.y - a.start.y) * dy) / len2;
+      return t >= -EPS && t <= 1 + EPS;
+    },
+  );
 }
 
 /**
- * Arc ∩ Bezier: find t values where B(t) lies on the arc's supporting
- * circle (via the signed squared-distance g(p) = |p−c|² − r²), then
- * keep only the candidates inside the arc's angular range.
+ * Arc ∩ Bezier: ALL t values where B(t) lies on the arc's supporting
+ * circle (via the signed squared-distance g(p) = |p−c|² − r²), keeping
+ * only the candidates inside the arc's angular range.
  */
-function arcBezier(arc: ArcTarget, b: BezierTarget, near: Point): Point | null {
+function arcBezier(arc: ArcTarget, b: BezierTarget): Point[] {
   const cx = arc.center().x;
   const cy = arc.center().y;
   const r = arc.radius();
-  if (r <= EPS) return null;
+  if (r <= EPS) return [];
 
-  const pts = bezierZeros(b, (p) => {
+  return bezierZeros(b, (p) => {
     const ex = p.x - cx;
     const ey = p.y - cy;
     return ex * ex + ey * ey - r * r;
-  });
-
-  // pickWithinArc handles the angular-range filter and the nearest-to-near pick.
-  return pickWithinArc(pts, arc, near);
+  }).filter((p) => angleInArc(p, arc));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -411,29 +449,13 @@ function rank(s: Curve1DKind): number {
 /** Tolerance for degeneracy and range checks (scene units). */
 const EPS = 1e-9;
 
-/** Returns the point in `points` nearest to `near`. Assumes non-empty. */
-function nearest(points: Point[], near: Point): Point {
-  let best = points[0]!;
-  let bestD = Math.hypot(best.x - near.x, best.y - near.y);
-  for (let i = 1; i < points.length; i++) {
-    const p = points[i]!;
-    const d = Math.hypot(p.x - near.x, p.y - near.y);
-    if (d < bestD) {
-      best = p;
-      bestD = d;
-    }
-  }
-  return best;
-}
-
 /**
  * Tests whether a candidate point on an arc's supporting CIRCLE actually
  * falls inside the arc's angular range. Reuses ArcTarget.closest's
- * angular clamp by checking that the result's `t` is in [0,1]: when the
- * candidate is already on the circle, closest returns the same point with
- * t in [0,1] if the angle is in range, or the nearer endpoint (t = 0 or 1)
- * otherwise — and in the second case the foot differs from the candidate,
- * which we use as the test.
+ * angular clamp by checking that the result's foot coincides with the
+ * candidate: when the candidate is already on the circle, closest returns
+ * the same point if the angle is in range, or the nearer endpoint (a
+ * different point) otherwise.
  */
 function angleInArc(candidate: Point, arc: ArcTarget): boolean {
   const r = arc.closest(candidate);
@@ -443,19 +465,4 @@ function angleInArc(candidate: Point, arc: ArcTarget): boolean {
     Math.abs(r.foot.x - candidate.x) < 1e-6 &&
     Math.abs(r.foot.y - candidate.y) < 1e-6
   );
-}
-
-/**
- * Of the up-to-two candidates produced by a quadratic intersection with an
- * arc's supporting circle, returns the one inside the arc's angular range
- * nearest to `near`, or null if none qualify.
- */
-function pickWithinArc(
-  candidates: Point[],
-  arc: ArcTarget,
-  near: Point,
-): Point | null {
-  const inside = candidates.filter((c) => angleInArc(c, arc));
-  if (inside.length === 0) return null;
-  return nearest(inside, near);
 }

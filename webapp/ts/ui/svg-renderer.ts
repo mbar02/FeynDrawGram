@@ -26,7 +26,10 @@ import type {
   CurveMarker,
   Curvature,
   Filling,
+  Glyph,
   GlyphShape,
+  LineType,
+  Multiplicity,
   Pattern,
   Scene,
   SceneObject,
@@ -186,6 +189,12 @@ function renderObject(
   scene: Scene,
   registerPattern: PatternRegister,
 ): SVGElement | null {
+  // Hidden objects (Layers panel eye) are not rendered AT ALL — which also
+  // makes them unclickable, invisible to box-select (it walks rendered
+  // [data-id] groups) and absent from the SVG/PNG/PDF exports (they clone
+  // this DOM). `visible` is optional in the generated type (serde default):
+  // absent means visible.
+  if (obj.visible === false) return null;
   let el: SVGElement | null;
   switch (obj.type) {
     case "node":
@@ -198,7 +207,7 @@ function renderObject(
       el = renderText(obj);
       break;
     case "path":
-      el = renderPath(obj, edgeIndex, registerPattern);
+      el = renderPath(obj, edgeIndex, scene, registerPattern);
       break;
   }
   if (el) {
@@ -239,20 +248,148 @@ function renderNode(
     `translate(${n.center.x},${n.center.y}) rotate(${n.direction})`,
   );
 
-  const shapeEl = glyphShapeElement(n.shape);
-  applyStroke(shapeEl, n.stroke);
-  // cancelRotationDeg = n.direction so the pattern stays world-oriented
+  // cancelRotationDeg = n.direction so a pattern fill stays world-oriented
   // despite the node's own rotate(direction).
-  applyFilling(shapeEl, n.filling, {
-    register: registerPattern,
-    cancelRotationDeg: n.direction,
-  });
-  shapeEl.setAttribute("pointer-events", "none");
-  g.appendChild(shapeEl);
-
-  const hitEl = glyphHitShapeElement(n.shape);
-  g.appendChild(hitEl);
+  g.appendChild(
+    glyphVisual(n, { register: registerPattern, cancelRotationDeg: n.direction }),
+  );
+  g.appendChild(glyphHitShapeElement(n.shape));
   return g;
+}
+
+/**
+ * The VISIBLE part of a glyph (shape + stroke + fill), centered at the origin,
+ * pointer-transparent. Shared by `renderNode`, `renderInlineMarker` and the
+ * preview builders so the "how a glyph looks" logic lives in one place.
+ * `patternCtx` is omitted for previews (pattern fills then fall back to a flat
+ * color via `applyFilling`).
+ */
+function glyphVisual(
+  glyph: Glyph,
+  patternCtx?: { register: PatternRegister; cancelRotationDeg: number },
+): SVGElement {
+  const el = glyphShapeElement(glyph.shape);
+  applyStroke(el, glyph.stroke);
+  applyFilling(el, glyph.filling, patternCtx);
+  el.setAttribute("pointer-events", "none");
+  return el;
+}
+
+/**
+ * One sample of the decorated curve (point + unit tangent), mirroring the
+ * engine's `EdgeSample`. Used to build tangent-aware quadratic Beziers.
+ */
+interface EdgeSampleLike {
+  point: Point2;
+  tangent: Point2;
+}
+
+/**
+ * The SVG `d` for ONE strand of an edge, laterally offset by `offset` along the
+ * base normal (0 = centered; ±spacing/2 = the strands of a double line):
+ *   - straight line type → the compact SVG curve commands (A/C/L) when
+ *     centered, or the offset baseline polyline when shifted;
+ *   - wavy / springy → a SMOOTH path: the engine's decorated samples (points +
+ *     analytic tangents) stitched with quadratic Beziers (`smoothPathD`), so a
+ *     low sample count still looks smooth instead of faceted.
+ */
+function edgeStrandD(
+  scene: Scene,
+  start: Point2,
+  end: Point2,
+  curvature: Curvature,
+  lineType: LineType,
+  offset: number,
+): string {
+  if (lineType.kind === "straight") {
+    return offset === 0
+      ? curvatureToD(start, end, curvature)
+      : polylineToD(
+          scene.sampleEdgeBaseline(start, end, curvature, lineType, offset) as
+            unknown as ReadonlyArray<Point2>,
+        );
+  }
+  return smoothPathD(
+    scene.sampleEdgePath(start, end, curvature, lineType, offset) as unknown as
+      ReadonlyArray<EdgeSampleLike>,
+  );
+}
+
+/**
+ * The visible line `d`(s) for an edge: one centered strand for `single`, or two
+ * strands offset by ±spacing/2 along the BASE-curve normal for `double` (which
+ * keeps them parallel even when wavy/springy or curved).
+ */
+function edgeVisibleDs(
+  scene: Scene,
+  start: Point2,
+  end: Point2,
+  curvature: Curvature,
+  lineType: LineType,
+  multiplicity: Multiplicity,
+): string[] {
+  if (multiplicity.kind === "double") {
+    const half = multiplicity.spacing / 2;
+    return [-half, half].map((off) =>
+      edgeStrandD(scene, start, end, curvature, lineType, off),
+    );
+  }
+  return [edgeStrandD(scene, start, end, curvature, lineType, 0)];
+}
+
+/**
+ * Builds a smooth SVG path from decorated samples (point + tangent). Between
+ * consecutive samples it emits a quadratic Bezier whose control point is the
+ * intersection of the two tangent lines, so the curve is tangent to the real
+ * decorated curve at every sample. When the tangents don't meet on the near
+ * side (≈parallel, or an inflection between the samples) it falls back to a
+ * straight segment there.
+ */
+function smoothPathD(samples: ReadonlyArray<EdgeSampleLike>): string {
+  if (samples.length === 0) return "";
+  const p0 = samples[0]!.point;
+  return `M${p0.x},${p0.y}` + smoothSubpathD(samples);
+}
+
+/**
+ * The Q/L chain of `smoothPathD` WITHOUT the leading `M` — a continuation that
+ * assumes the pen already sits at `samples[0].point`. Used by `renderPath` to
+ * trace a member edge's drawn line inside a larger fill outline.
+ */
+function smoothSubpathD(samples: ReadonlyArray<EdgeSampleLike>): string {
+  let d = "";
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const a = samples[i]!;
+    const b = samples[i + 1]!;
+    const c = intersectTangents(a.point, a.tangent, b.point, b.tangent);
+    d += c === null
+      ? ` L${b.point.x},${b.point.y}`
+      : ` Q${c.x},${c.y} ${b.point.x},${b.point.y}`;
+  }
+  return d;
+}
+
+/**
+ * Intersection of the line through `p0` with direction `t0` and the line through
+ * `p1` with direction `t1`, but ONLY when it lies on the forward side of `p0`
+ * and the backward side of `p1` (so the quadratic control point sits between
+ * the two points). Returns null otherwise (≈parallel or inflection) → caller
+ * draws a straight segment instead.
+ */
+function intersectTangents(
+  p0: Point2,
+  t0: Point2,
+  p1: Point2,
+  t1: Point2,
+): Point2 | null {
+  const det = t1.x * t0.y - t0.x * t1.y;
+  if (Math.abs(det) < 1e-9) return null;
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const a = (t1.x * dy - dx * t1.y) / det; // p0 + a*t0 = intersection
+  const b = (t0.x * dy - t0.y * dx) / det; // p1 + b*t1 = intersection
+  if (a <= 0 || b >= 0) return null;
+  return { x: p0.x + a * t0.x, y: p0.y + a * t0.y };
 }
 
 /**
@@ -262,8 +399,10 @@ function renderNode(
  * the signed sagitta; a `bezier` is rendered as a cubic Bezier whose control
  * points come from the two endpoint tangents (angle + length vectors).
  *
- * Wavy / springy line types are not sampled yet; they fall back to the same
- * path geometry. The engine's geometry pass will provide sampling later.
+ * Multiplicity: a `single` line draws one centered path; a `double` line draws
+ * two parallel strands offset by ±spacing/2 along the base-curve normal (see
+ * `edgeVisibleDs`). The hit path always follows the CENTER geometry — its fat
+ * screen-space stroke covers both strands for any sane spacing.
  */
 function renderEdge(
   e: Extract<SceneObject, { type: "edge" }>,
@@ -272,40 +411,35 @@ function renderEdge(
 ): SVGElement {
   const g = document.createElementNS(SVG_NS, "g");
 
-  // Path geometry depends on the line type:
-  //   - `straight` (the default line-type, unmodulated): keep the SVG
-  //     curve commands (A for arcs, C for beziers, L for chord). One
-  //     compact path command, no roundtrip through WASM.
-  //   - `wavy` / `springy`: ask the engine for a per-arc-length-uniform
-  //     polyline of the base curve modulated by the line type, then
-  //     emit `M start L L L ...`. The roundtrip happens at every paint
-  //     for now; future work may cache per-edge polylines inside the
-  //     Scene to avoid recomputing on unrelated repaints.
-  const d =
-    e.lineType.kind === "straight"
-      ? curvatureToD(e.start, e.end, e.curvature)
-      : polylineToD(
-          scene.sampleEdgePolyline(e.start, e.end, e.curvature, e.lineType) as
-            unknown as ReadonlyArray<Point2>,
-        );
+  // Visible path(s): one (single) or two parallel strands (double). Each gets
+  // `pointer-events="none"` so the painted stroke never intercepts on its own —
+  // clicks go through to the hit path below, which has the fat clickable area.
+  for (const vd of edgeVisibleDs(
+    scene,
+    e.start,
+    e.end,
+    e.curvature,
+    e.lineType,
+    e.multiplicity,
+  )) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", vd);
+    applyStroke(path, e.stroke);
+    path.setAttribute("fill", "none");
+    path.setAttribute("pointer-events", "none");
+    g.appendChild(path);
+  }
 
-  // Visible path. `pointer-events="none"` so the inner painted stroke
-  // never intercepts on its own — clicks go through to the hit path
-  // below, which has the fat clickable area.
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", d);
-  applyStroke(path, e.stroke);
-  path.setAttribute("fill", "none");
-  path.setAttribute("pointer-events", "none");
-  g.appendChild(path);
-
-  // Invisible hit path: same geometry, transparent stroke ~12 px thick
-  // in SCREEN units thanks to non-scaling-stroke, only the stroke is
-  // hit-test'able. Gives the user a comfortable slop around the line
-  // and stays constant in CSS px regardless of zoom. Sits above the
-  // visible path so it catches clicks first.
+  // Invisible hit path: the CENTER geometry, transparent stroke ~12 px thick in
+  // SCREEN units thanks to non-scaling-stroke, only the stroke is
+  // hit-test'able. Gives the user a comfortable slop around the line and stays
+  // constant in CSS px regardless of zoom. Sits above the visible path(s) so it
+  // catches clicks first.
   const hitPath = document.createElementNS(SVG_NS, "path");
-  hitPath.setAttribute("d", d);
+  hitPath.setAttribute(
+    "d",
+    edgeStrandD(scene, e.start, e.end, e.curvature, e.lineType, 0),
+  );
   hitPath.setAttribute("fill", "none");
   hitPath.setAttribute("stroke", "transparent");
   hitPath.setAttribute("stroke-width", String(HIT_STROKE_WIDTH_PX));
@@ -314,11 +448,23 @@ function renderEdge(
   hitPath.setAttribute("data-hit", "stroke");
   g.appendChild(hitPath);
 
-  // Inline markers: each is rendered as a small node positioned along the
-  // chord for now (a proper "point + tangent at position%" along the actual
-  // curve needs geometry from the engine).
-  for (const marker of e.markers ?? []) {
-    g.appendChild(renderInlineMarker(marker, e.start, e.end, registerPattern));
+  // Inline markers: positioned along the edge's corrected BASELINE (the curve
+  // the decoration wraps around, endpoint-corrected — NOT the wiggle and NOT
+  // the chord), by arc length, with the tangent taken there.
+  const markers = e.markers ?? [];
+  if (markers.length > 0) {
+    const baseline = scene.sampleEdgeBaseline(
+      e.start,
+      e.end,
+      e.curvature,
+      e.lineType,
+      0,
+    ) as unknown as ReadonlyArray<Point2>;
+    for (const marker of markers) {
+      g.appendChild(
+        renderInlineMarker(marker, baseline, { register: registerPattern, hit: true }),
+      );
+    }
   }
   return g;
 }
@@ -355,24 +501,30 @@ function renderText(t: Extract<SceneObject, { type: "text" }>): SVGElement {
 /**
  * Draws a path as a filled region built from its referenced edges. Each
  * EdgeRef resolves to a scene Edge via `edgeIndex`. If `reversed` is true the
- * edge is traversed from end -> start (and the arc's sagitta sign is flipped
- * so the curve still bulges the same way visually). Floating endpoints —
- * either because a referenced edge is missing, or because consecutive edges
- * don't quite touch — are closed with an implicit straight segment so the
- * fill region is well defined. Z closes the chain from the last edge's
- * endpoint back to the first one.
+ * edge is traversed from end -> start. Floating endpoints — either because a
+ * referenced edge is missing, or because consecutive edges don't quite touch —
+ * are closed with an implicit straight segment so the fill region is well
+ * defined. Z closes the chain from the last edge's endpoint back to the first.
+ *
+ * The outline follows each member edge's DRAWN line (owner spec 2026-06-10):
+ * a wavy/springy edge contributes its decorated, endpoint-corrected curve via
+ * `edgeDrawnSubpathD` — NOT the smooth baseline — so the fill border coincides
+ * with the lines the user actually sees.
  *
  * Paths don't carry their own stroke (each Edge does); the path only fills.
  */
 function renderPath(
   p: Extract<SceneObject, { type: "path" }>,
   edgeIndex: Map<string, EdgeObject>,
+  scene: Scene,
   registerPattern: PatternRegister,
 ): SVGElement {
   const path = document.createElementNS(SVG_NS, "path");
 
   // Walk the refs and emit `d` segments. We track the cumulative "pen"
-  // position so we can stitch over gaps with explicit L commands.
+  // position so we can stitch over gaps with explicit L commands. (Endpoint
+  // correction guarantees a decorated curve starts/ends exactly on the edge's
+  // endpoints, so the stitch logic works the same for every line type.)
   let d = "";
   let pen: Point2 | null = null;
 
@@ -380,9 +532,9 @@ function renderPath(
     const edge = edgeIndex.get(ref.id);
     if (!edge) continue; // referenced edge no longer exists; skip silently.
 
-    const [from, to, curvature] = ref.reversed
-      ? [edge.end, edge.start, reverseCurvature(edge.curvature)]
-      : [edge.start, edge.end, edge.curvature];
+    const [from, to] = ref.reversed
+      ? [edge.end, edge.start]
+      : [edge.start, edge.end];
 
     if (pen === null) {
       d += `M${from.x},${from.y} `;
@@ -391,7 +543,7 @@ function renderPath(
       // region remains well defined (no jumps).
       d += `L${from.x},${from.y} `;
     }
-    d += curvatureSubpathD(from, to, curvature) + " ";
+    d += edgeDrawnSubpathD(scene, edge, ref.reversed) + " ";
     pen = to;
   }
   if (pen !== null) d += "Z";
@@ -411,6 +563,47 @@ function renderPath(
   // refinement can add a hit-stroke like the edge does.
   path.setAttribute("pointer-events", "fill");
   return path;
+}
+
+/**
+ * The `d` CONTINUATION (no leading `M`) tracing an edge's DRAWN line from its
+ * entry to its exit endpoint, honoring `reversed`:
+ *   - straight line type → the compact SVG curve command (`curvatureSubpathD`,
+ *     with the sagitta/tangents flipped on reversal) — for a straight line
+ *     type the drawn line IS the base curve;
+ *   - wavy / springy → the decorated, endpoint-corrected samples from
+ *     `sampleEdgePath`, reversed in place when needed (tangents negated so
+ *     the quadratic stitching still points along the direction of travel),
+ *     emitted as the same smooth Q/L chain the edge renderer draws.
+ */
+function edgeDrawnSubpathD(
+  scene: Scene,
+  edge: EdgeObject,
+  reversed: boolean,
+): string {
+  if (edge.lineType.kind === "straight") {
+    const [from, to, curvature] = reversed
+      ? [edge.end, edge.start, reverseCurvature(edge.curvature)]
+      : [edge.start, edge.end, edge.curvature];
+    return curvatureSubpathD(from, to, curvature);
+  }
+  let samples = scene.sampleEdgePath(
+    edge.start,
+    edge.end,
+    edge.curvature,
+    edge.lineType,
+    0,
+  ) as unknown as EdgeSampleLike[];
+  if (reversed) {
+    samples = samples
+      .slice()
+      .reverse()
+      .map((s) => ({
+        point: s.point,
+        tangent: { x: -s.tangent.x, y: -s.tangent.y },
+      }));
+  }
+  return smoothSubpathD(samples).trimStart();
 }
 
 /** Inverts a Curvature so the same visual curve is described from end -> start.
@@ -790,13 +983,13 @@ function glyphShapeElement(shape: GlyphShape): SVGElement {
       return g;
     }
     case "arrow": {
-      // Triangle pointing along +x. Tip at (+width/2, 0); base at -width/2
+      // Arrow pointing along +x. Tip at (+width/2, 0); base at -width/2
       // with full height extent.
-      const tri = document.createElementNS(SVG_NS, "polygon");
+      const arr = document.createElementNS(SVG_NS, "path");
       const hx = shape.width / 2;
       const hy = shape.height / 2;
-      tri.setAttribute("points", `${hx},0 ${-hx},${hy} ${-hx},${-hy}`);
-      return tri;
+      arr.setAttribute("d", `M ${-hx},${hy} ${hx},0 ${-hx},${-hy} c ${hx/4},${hy/2} ${hx/4},${2*hy-hy/2} 0,${2*hy} z`);
+      return arr;
     }
   }
 }
@@ -832,52 +1025,184 @@ function line(x1: number, y1: number, x2: number, y2: number): SVGLineElement {
 }
 
 /**
- * Lays an inline marker along an edge's chord at position%, approximate for
- * now (no curve sampling). Honors scale/orient/angle of the marker.
+ * Returns the point at fraction `t` of a polyline's total arc length, plus the
+ * tangent direction there (degrees from +x). `t` is clamped conceptually to the
+ * curve for 0..1; values <0 or >1 EXTRAPOLATE along the first/last segment's
+ * direction (so a marker at position −20% or 120% sits on the curve's straight
+ * extension, matching the engine's "position may be <0 or >100" contract).
+ */
+function pointTangentAlong(
+  poly: ReadonlyArray<Point2>,
+  t: number,
+): { x: number; y: number; angleDeg: number } {
+  const n = poly.length;
+  if (n === 0) return { x: 0, y: 0, angleDeg: 0 };
+  if (n === 1) return { x: poly[0]!.x, y: poly[0]!.y, angleDeg: 0 };
+
+  // Per-segment lengths and the total.
+  const segLen: number[] = [];
+  let total = 0;
+  for (let i = 0; i + 1 < n; i++) {
+    const L = Math.hypot(poly[i + 1]!.x - poly[i]!.x, poly[i + 1]!.y - poly[i]!.y);
+    segLen.push(L);
+    total += L;
+  }
+  const angleOf = (a: Point2, b: Point2): number =>
+    (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+  if (total === 0) return { x: poly[0]!.x, y: poly[0]!.y, angleDeg: 0 };
+
+  const target = t * total;
+
+  // Before the start: extrapolate backward along the first segment.
+  if (target <= 0) {
+    const a = poly[0]!;
+    const b = poly[1]!;
+    const ang = (angleOf(a, b) * Math.PI) / 180;
+    return {
+      x: a.x + Math.cos(ang) * target,
+      y: a.y + Math.sin(ang) * target,
+      angleDeg: angleOf(a, b),
+    };
+  }
+  // Past the end: extrapolate forward along the last segment.
+  if (target >= total) {
+    const a = poly[n - 2]!;
+    const b = poly[n - 1]!;
+    const over = target - total;
+    const ang = (angleOf(a, b) * Math.PI) / 180;
+    return {
+      x: b.x + Math.cos(ang) * over,
+      y: b.y + Math.sin(ang) * over,
+      angleDeg: angleOf(a, b),
+    };
+  }
+  // Walk segments until we pass `target`.
+  let acc = 0;
+  for (let i = 0; i < segLen.length; i++) {
+    const L = segLen[i]!;
+    if (acc + L >= target) {
+      const a = poly[i]!;
+      const b = poly[i + 1]!;
+      const f = L === 0 ? 0 : (target - acc) / L;
+      return {
+        x: a.x + (b.x - a.x) * f,
+        y: a.y + (b.y - a.y) * f,
+        angleDeg: angleOf(a, b),
+      };
+    }
+    acc += L;
+  }
+  // Numerical fallback: the end point.
+  const a = poly[n - 2]!;
+  const b = poly[n - 1]!;
+  return { x: b.x, y: b.y, angleDeg: angleOf(a, b) };
+}
+
+/**
+ * Lays an inline marker along an edge's BASELINE polyline at position% (by arc
+ * length), oriented to the baseline tangent there. `baseline` is the sampled
+ * curvature curve WITHOUT line-type modulation, so the marker follows the
+ * smooth curve, not a wavy/springy decoration nor the straight chord. Honors
+ * the marker's orient/angle.
  */
 function renderInlineMarker(
   marker: CurveMarker,
-  start: Point2,
-  end: Point2,
-  registerPattern: PatternRegister,
+  baseline: ReadonlyArray<Point2>,
+  opts: { register?: PatternRegister; hit: boolean },
 ): SVGElement {
-  const t = marker.position / 100;
-  const x = start.x + (end.x - start.x) * t;
-  const y = start.y + (end.y - start.y) * t;
+  const { x, y, angleDeg } = pointTangentAlong(baseline, marker.position / 100);
 
   let angle = marker.angleOffset;
-  if (marker.orientToTangent) {
-    angle += (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI;
-  }
+  if (marker.orientToTangent) angle += angleDeg;
 
   const g = document.createElementNS(SVG_NS, "g");
   // Translate + rotate only — same NO-SCALE policy as renderNode. Marker
   // dimensions live inside `marker.shape` (rx/ry or width/height), so the
   // stroke stays at its intrinsic width regardless of glyph size.
-  g.setAttribute(
-    "transform",
-    `translate(${x},${y}) rotate(${angle})`,
-  );
-  // Hit-testing follows the same pattern as renderNode: a SECOND
-  // invisible copy of the shape with `fill="transparent"` is appended
-  // above the visible one and intercepts pointer events on its fill,
-  // so the marker is clickable ONLY inside its real perimeter. The
-  // marker has NO `data-id` (it isn't its own scene object), so the
-  // click bubbles up to the edge `<g>` carrying `data-id=edge.id`
-  // and the SelectTool's `closest("[data-id]")` resolves to the parent
-  // edge — exactly the "click on marker → select its edge" behavior.
-  const shapeEl = glyphShapeElement(marker.shape);
-  applyStroke(shapeEl, marker.stroke);
-  // cancelRotationDeg = the marker's own rotation so the pattern stays
+  g.setAttribute("transform", `translate(${x},${y}) rotate(${angle})`);
+  // cancelRotationDeg = the marker's own rotation so a pattern fill stays
   // world-oriented despite the marker's rotate(angle).
-  applyFilling(shapeEl, marker.filling, {
-    register: registerPattern,
-    cancelRotationDeg: angle,
-  });
-  shapeEl.setAttribute("pointer-events", "none");
-  g.appendChild(shapeEl);
+  g.appendChild(
+    glyphVisual(
+      marker,
+      opts.register ? { register: opts.register, cancelRotationDeg: angle } : undefined,
+    ),
+  );
+  // Hit shape (live scene only): a SECOND invisible copy of the shape with
+  // `fill="transparent"` intercepts pointer events on its fill, so the marker
+  // is clickable ONLY inside its real perimeter. It has NO `data-id`, so the
+  // click bubbles up to the edge `<g>` (data-id = edge.id) and selects the
+  // parent edge. Previews skip it (`hit: false`) to stay pointer-transparent.
+  if (opts.hit) g.appendChild(glyphHitShapeElement(marker.shape));
+  return g;
+}
 
-  const hitEl = glyphHitShapeElement(marker.shape);
-  g.appendChild(hitEl);
+/* -------------------------------------------------------------------------- */
+/* Preview builders (used by the creator tools' ghost previews)                */
+/* -----------------------------------------------------------------------------
+ * These produce a self-contained, pointer-transparent rendition of what an
+ * object will look like, WITHOUT hit shapes, data-id, or pattern <defs> (so
+ * they can live in the transient ghost group). Pattern fills degrade to a flat
+ * color. The caller positions/rotates the returned group.
+ * -------------------------------------------------------------------------- */
+
+/** Editable visual fields of an edge that the preview needs. */
+export type EdgePreviewInput = Pick<
+  Extract<SceneObject, { type: "edge" }>,
+  "start" | "end" | "curvature" | "stroke" | "lineType" | "multiplicity" | "markers"
+>;
+
+/**
+ * Preview of a node glyph (shape + stroke + fill), centered at the origin. The
+ * caller translates it to the cursor and applies the node `direction` rotation.
+ */
+export function buildGlyphPreview(glyph: Glyph): SVGGElement {
+  const g = document.createElementNS(SVG_NS, "g") as SVGGElement;
+  g.setAttribute("pointer-events", "none");
+  g.appendChild(glyphVisual(glyph));
+  return g;
+}
+
+/**
+ * Preview of an edge (the visible line + its markers on the baseline), matching
+ * exactly what `renderEdge` would draw — minus the hit path. Markers degrade
+ * any pattern fill to flat color (no <defs> in the ghost group).
+ */
+export function buildEdgePreview(
+  scene: Scene,
+  edge: EdgePreviewInput,
+): SVGGElement {
+  const g = document.createElementNS(SVG_NS, "g") as SVGGElement;
+  g.setAttribute("pointer-events", "none");
+
+  for (const vd of edgeVisibleDs(
+    scene,
+    edge.start,
+    edge.end,
+    edge.curvature,
+    edge.lineType,
+    edge.multiplicity,
+  )) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", vd);
+    applyStroke(path, edge.stroke);
+    path.setAttribute("fill", "none");
+    path.setAttribute("pointer-events", "none");
+    g.appendChild(path);
+  }
+
+  const markers = edge.markers ?? [];
+  if (markers.length > 0) {
+    const baseline = scene.sampleEdgeBaseline(
+      edge.start,
+      edge.end,
+      edge.curvature,
+      edge.lineType,
+      0,
+    ) as unknown as ReadonlyArray<Point2>;
+    for (const m of markers) {
+      g.appendChild(renderInlineMarker(m, baseline, { hit: false }));
+    }
+  }
   return g;
 }

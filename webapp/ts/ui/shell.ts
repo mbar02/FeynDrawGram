@@ -49,7 +49,6 @@ export interface ShellRefs {
   panelToggle: HTMLButtonElement;
   status: {
     coords: HTMLElement;
-    selection: HTMLElement;
     tool: HTMLElement;
     zoom: HTMLElement;
   };
@@ -80,7 +79,6 @@ export function queryShell(): ShellRefs {
     panelToggle: byId<HTMLButtonElement>("fdg-panel-toggle"),
     status: {
       coords: byId("fdg-status-coords"),
-      selection: byId("fdg-status-selection"),
       tool: byId("fdg-status-tool"),
       zoom: byId("fdg-status-zoom"),
     },

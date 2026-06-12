@@ -33,9 +33,9 @@ import type {
 
 const DEFAULT_STROKE: Stroke = {
   kind: "line",
-  width: 2,
+  width: 1.5,
   style: { kind: "solid" },
-  color: rgba(34, 34, 34),
+  color: rgba(0, 0, 0),
   cap: "round",
 };
 
@@ -117,9 +117,12 @@ export const SCHEMA = defineSchema({
   },
 
   path: {
-    edges: { editable: false, type: "edges", label: "Edges", default: [] },
+    // editable so the property panel renders the EdgesEditor (DnD reorder +
+    // reversed checkbox + add/remove). The Path "menu" = this + Fill below.
+    edges: { editable: true, type: "edges", label: "Edges", default: [] },
     filling: { editable: true, type: "filling", label: "Fill", default: { kind: "color", color: rgba(204, 204, 204) } },
   },
+
 
   /**
    * NOT a scene type. This entry describes the shape of each item in an edge's

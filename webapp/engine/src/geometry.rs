@@ -36,11 +36,13 @@
  * caller is told to fall back to the base curve with no modulation —
  * matching the owner's spec: "Se lunghezza troppo corta fai una retta".
  *
- * Exposed to TS via `Scene::sample_edge_polyline`. The renderer issues an
- * `<path>` with `M ... L L L ...` from the returned points; no curved SVG
- * commands are needed because the modulation already broke the geometry
- * into segments. For straight edges the renderer can keep its existing
- * `M start L end` fast path without going through this module.
+ * Exposed to TS via `Scene::sampleEdgePath` (decorated curve, points + unit
+ * tangents) and `Scene::sampleEdgeBaseline` (the corrected baseline the
+ * decoration wraps around, for markers/snap). Both apply ENDPOINT CORRECTION so
+ * the curve starts/ends exactly on the edge endpoints. The renderer stitches
+ * the path samples with tangent-aware quadratic Beziers (smooth without
+ * oversampling). For straight edges the renderer keeps its `A/C/L` fast path
+ * without going through the sampler.
  * ========================================================================== */
 
 use serde::{Deserialize, Serialize};
@@ -78,51 +80,198 @@ pub struct Sample {
 /* Polyline output                                                             */
 /* -------------------------------------------------------------------------- */
 
-/// The polyline produced by `sample_edge_polyline`. Wrapped as a tsify
-/// newtype so the WASM boundary hands the whole array over as one
-/// tsify-converted value (matches what `SceneObjects` does for objects).
+/// A polyline (e.g. the corrected baseline from `sample_edge_baseline`).
+/// Wrapped as a tsify newtype so the WASM boundary hands the whole array over
+/// as one tsify-converted value (matches what `SceneObjects` does for objects).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, Tsify)]
 #[tsify(into_wasm_abi)]
 #[serde(transparent)]
 pub struct EdgePolyline(pub Vec<Point>);
 
+/// One sample of an edge's DECORATED curve: the point plus the UNIT TANGENT of
+/// the decorated curve there. The renderer stitches consecutive samples with
+/// quadratic Beziers whose control point is the intersection of the two tangent
+/// lines, giving a smooth line without oversampling.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Tsify)]
+pub struct EdgeSample {
+    pub point: Point,
+    pub tangent: Point,
+}
+
+/// The decorated-curve samples produced by `sample_edge_path`. Same tsify
+/// newtype trick as `EdgePolyline`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Tsify)]
+#[tsify(into_wasm_abi)]
+#[serde(transparent)]
+pub struct EdgePath(pub Vec<EdgeSample>);
+
 /* -------------------------------------------------------------------------- */
 /* Public entry — used by Scene to feed the renderer                          */
 /* -------------------------------------------------------------------------- */
 
-/// Returns the polyline the renderer should draw for an edge.
+/// Shared sampling setup for an edge's decorated geometry, plus the two outputs
+/// the renderer needs (`sample_edge_path` for the decorated curve with tangents,
+/// `sample_edge_baseline` for the corrected baseline).
 ///
-/// - For `LineType::Straight`: just two points (start, end-on-curve). The
-///   renderer can also bypass this and emit the SVG curve command directly
-///   for arcs/beziers; we sample anyway so the same code path handles every
-///   line type.
-/// - For `Wavy` / `Springy`: base curve modulated as described above. If
-///   the requested wavelength is too short for any positive k to give a
-///   coherent phase closure, we fall back to the base curve with no
-///   modulation — same as Straight on the base geometry.
-pub fn sample_edge_polyline(
+/// ENDPOINT CORRECTION: a wavy/springy curve's raw displacement is non-zero at
+/// the endpoints, so without correction the decorated curve wouldn't start/end
+/// exactly on the edge's endpoints. We subtract a LINEAR RAMP of the endpoint
+/// displacements (`lerp(disp0, disp1)`) from both the decorated curve AND the
+/// baseline: that pins both endpoints back onto `start` / `end` while leaving
+/// the middle essentially untouched.
+struct EdgeSampler {
+    base: BaseCurve,
+    total_len: f64,
+    modulation: Option<Modulation>,
+    n: usize,
+    /// Decorative displacement vectors at s = 0 and s = total_len.
+    disp0: Point,
+    disp1: Point,
+}
+
+impl EdgeSampler {
+    fn new(
+        start: Point,
+        end: Point,
+        curvature: Curvature,
+        line_type: LineType,
+    ) -> Option<Self> {
+        let base = BaseCurve::new(start, end, curvature);
+        let total_len = base.length();
+        if total_len <= EPS {
+            return None;
+        }
+        let modulation = build_modulation(line_type, total_len);
+        let n = sample_count(modulation, total_len);
+        let (disp0, disp1) = match modulation {
+            None => (Point { x: 0.0, y: 0.0 }, Point { x: 0.0, y: 0.0 }),
+            Some(m) => (
+                displacement(m, &base.sample_at_length(0.0), 0.0),
+                displacement(m, &base.sample_at_length(total_len), total_len),
+            ),
+        };
+        Some(EdgeSampler { base, total_len, modulation, n, disp0, disp1 })
+    }
+
+    fn s_at(&self, i: usize) -> f64 {
+        self.total_len * (i as f64) / ((self.n - 1) as f64)
+    }
+
+    /// Linear endpoint-correction term at arc-length `s`.
+    fn correction(&self, s: f64) -> Point {
+        let u = s / self.total_len;
+        Point {
+            x: self.disp0.x * (1.0 - u) + self.disp1.x * u,
+            y: self.disp0.y * (1.0 - u) + self.disp1.y * u,
+        }
+    }
+
+    /// Decorated curve point at `s` (clamped to [0, len]), endpoint-corrected
+    /// and shifted by `offset` along the base normal (for double-line strands).
+    fn decorated(&self, s: f64, offset: f64) -> Point {
+        let s = s.clamp(0.0, self.total_len);
+        let sample = self.base.sample_at_length(s);
+        let disp = match self.modulation {
+            None => Point { x: 0.0, y: 0.0 },
+            Some(m) => displacement(m, &sample, s),
+        };
+        let corr = self.correction(s);
+        Point {
+            x: sample.point.x + disp.x - corr.x + offset * sample.normal.x,
+            y: sample.point.y + disp.y - corr.y + offset * sample.normal.y,
+        }
+    }
+
+    /// Corrected baseline point (the curve the decoration wraps around) at `s`,
+    /// shifted by `offset` along the base normal.
+    fn baseline(&self, s: f64, offset: f64) -> Point {
+        let s = s.clamp(0.0, self.total_len);
+        let sample = self.base.sample_at_length(s);
+        let corr = self.correction(s);
+        Point {
+            x: sample.point.x - corr.x + offset * sample.normal.x,
+            y: sample.point.y - corr.y + offset * sample.normal.y,
+        }
+    }
+}
+
+/// Samples the DECORATED curve as points + unit tangents. The tangent is the
+/// derivative of the analytic decorated position, taken by a tiny central
+/// difference (one-sided at the ends) — exact to floating point for any base
+/// curve, with no hand-rolled Frenet terms. The renderer stitches the points
+/// with tangent-aware quadratic Beziers for a smooth line without oversampling.
+///
+/// `offset` shifts the strand laterally along the base normal (double lines:
+/// sample at `+spacing/2` and `-spacing/2`; `0.0` for the centered curve).
+pub fn sample_edge_path(
     start: Point,
     end: Point,
     curvature: Curvature,
     line_type: LineType,
-) -> EdgePolyline {
-    let base = BaseCurve::new(start, end, curvature);
-    let total_len = base.length();
-    if total_len <= EPS {
-        return EdgePolyline(vec![start, end]);
+    offset: f64,
+) -> EdgePath {
+    let Some(sampler) = EdgeSampler::new(start, end, curvature, line_type) else {
+        return EdgePath(vec![
+            EdgeSample { point: start, tangent: Point { x: 1.0, y: 0.0 } },
+            EdgeSample { point: end, tangent: Point { x: 1.0, y: 0.0 } },
+        ]);
+    };
+    // Tangent step: a small fraction of the curve length.
+    let h = (sampler.total_len * 1e-4).max(EPS);
+    let mut out = Vec::with_capacity(sampler.n);
+    for i in 0..sampler.n {
+        let s = sampler.s_at(i);
+        let point = sampler.decorated(s, offset);
+        let sa = (s - h).max(0.0);
+        let sb = (s + h).min(sampler.total_len);
+        let pa = sampler.decorated(sa, offset);
+        let pb = sampler.decorated(sb, offset);
+        let tx = pb.x - pa.x;
+        let ty = pb.y - pa.y;
+        let tlen = tx.hypot(ty);
+        let tangent = if tlen > EPS {
+            Point { x: tx / tlen, y: ty / tlen }
+        } else {
+            Point { x: 1.0, y: 0.0 }
+        };
+        out.push(EdgeSample { point, tangent });
     }
+    EdgePath(out)
+}
 
-    // Decide whether to modulate, and at which (snapped) wavelength.
-    let modulation = match line_type {
+/// Samples the corrected BASELINE (no decorative displacement) as a polyline,
+/// shifted by `offset` along the base normal. Used for on-curve marker placement
+/// and snap targets, and for the straight strands of a double line.
+pub fn sample_edge_baseline(
+    start: Point,
+    end: Point,
+    curvature: Curvature,
+    line_type: LineType,
+    offset: f64,
+) -> EdgePolyline {
+    let Some(sampler) = EdgeSampler::new(start, end, curvature, line_type) else {
+        return EdgePolyline(vec![start, end]);
+    };
+    let mut out = Vec::with_capacity(sampler.n);
+    for i in 0..sampler.n {
+        out.push(sampler.baseline(sampler.s_at(i), offset));
+    }
+    EdgePolyline(out)
+}
+
+/// Decides whether/how a line type modulates the base curve (wavelength snapped
+/// so the endpoint phases close; `None` falls back to the bare base curve).
+fn build_modulation(line_type: LineType, total_len: f64) -> Option<Modulation> {
+    match line_type {
         LineType::Straight => None,
         LineType::Wavy { amplitude, phase_start, phase_end, wavelength } => {
-            snap_wavelength(wavelength, total_len, phase_start, phase_end).map(
-                |snapped| Modulation::Wavy {
+            snap_wavelength(wavelength, total_len, phase_start, phase_end).map(|snapped| {
+                Modulation::Wavy {
                     amplitude,
                     phase_start_rad: phase_start.to_radians(),
                     wavelength: snapped,
-                },
-            )
+                }
+            })
         }
         LineType::Springy {
             amplitude_x,
@@ -130,72 +279,55 @@ pub fn sample_edge_polyline(
             phase_start,
             phase_end,
             wavelength,
-        } => snap_wavelength(wavelength, total_len, phase_start, phase_end).map(
-            |snapped| Modulation::Springy {
+        } => snap_wavelength(wavelength, total_len, phase_start, phase_end).map(|snapped| {
+            Modulation::Springy {
                 amplitude_x,
                 amplitude_y,
                 phase_start_rad: phase_start.to_radians(),
                 wavelength: snapped,
-            },
-        ),
-    };
+            }
+        }),
+    }
+}
 
-    // Sample the base curve uniformly by arc-length, apply modulation per
-    // sample. Density scales with how many wavelengths fit on the curve so
-    // that very long edges don't end up under-sampled and very short ones
-    // don't waste vertices. Unmodulated edges keep the minimum count.
-    let wavelength_for_density = match modulation {
+/// Sample count: scales with how many wavelengths fit on the curve so long
+/// edges aren't under-sampled and short ones don't waste vertices. Unmodulated
+/// edges keep the minimum count.
+fn sample_count(modulation: Option<Modulation>, total_len: f64) -> usize {
+    let wavelength = match modulation {
         None => None,
         Some(Modulation::Wavy { wavelength, .. }) => Some(wavelength),
         Some(Modulation::Springy { wavelength, .. }) => Some(wavelength),
     };
-    let n = match wavelength_for_density {
+    match wavelength {
         None => SAMPLES_MIN.max(2),
         Some(lambda) if lambda > 0.0 => {
             let computed = (SAMPLES_PER_WAVELENGTH * total_len / lambda).ceil() as i64;
             (computed.max(SAMPLES_MIN as i64) as usize).max(2)
         }
         Some(_) => SAMPLES_MIN.max(2),
-    };
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let s = total_len * (i as f64) / ((n - 1) as f64);
-        let sample = base.sample_at_length(s);
-        let p = match modulation {
-            None => sample.point,
-            Some(Modulation::Wavy {
-                amplitude,
-                phase_start_rad,
-                wavelength,
-            }) => {
-                let arg = phase_start_rad + 2.0 * std::f64::consts::PI * s / wavelength;
-                Point {
-                    x: sample.point.x + amplitude * arg.sin() * sample.normal.x,
-                    y: sample.point.y + amplitude * arg.sin() * sample.normal.y,
-                }
-            }
-            Some(Modulation::Springy {
-                amplitude_x,
-                amplitude_y,
-                phase_start_rad,
-                wavelength,
-            }) => {
-                let arg = phase_start_rad + 2.0 * std::f64::consts::PI * s / wavelength;
-                let cs = arg.cos();
-                let sn = arg.sin();
-                Point {
-                    x: sample.point.x
-                        + amplitude_x * cs * sample.tangent.x
-                        + amplitude_y * sn * sample.normal.x,
-                    y: sample.point.y
-                        + amplitude_x * cs * sample.tangent.y
-                        + amplitude_y * sn * sample.normal.y,
-                }
-            }
-        };
-        out.push(p);
     }
-    EdgePolyline(out)
+}
+
+/// The decorative displacement VECTOR at arc-length `s` for the given frame.
+/// Wavy offsets along the normal; springy along both tangent and normal.
+fn displacement(m: Modulation, sample: &Sample, s: f64) -> Point {
+    match m {
+        Modulation::Wavy { amplitude, phase_start_rad, wavelength } => {
+            let arg = phase_start_rad + 2.0 * std::f64::consts::PI * s / wavelength;
+            let d = amplitude * arg.sin();
+            Point { x: d * sample.normal.x, y: d * sample.normal.y }
+        }
+        Modulation::Springy { amplitude_x, amplitude_y, phase_start_rad, wavelength } => {
+            let arg = phase_start_rad + 2.0 * std::f64::consts::PI * s / wavelength;
+            let cs = arg.cos();
+            let sn = arg.sin();
+            Point {
+                x: amplitude_x * cs * sample.tangent.x + amplitude_y * sn * sample.normal.x,
+                y: amplitude_x * cs * sample.tangent.y + amplitude_y * sn * sample.normal.y,
+            }
+        }
+    }
 }
 
 /// Internal description of how the line-type modulates the base curve, with
@@ -320,7 +452,16 @@ impl BaseCurve {
                 let d = r - sagitta.abs();
                 let cx = mx - sgn * px * d;
                 let cy = my - sgn * py * d;
-                // Signed angular span: short way unless |sagitta| > chord/2.
+                // Angular span from start to end. The center (placed above via
+                // `sgn`) already fixes WHICH SIDE the arc bulges; the span is
+                // then fully determined by the endpoints: the short way
+                // (normalized a1 - a0) for a minor arc, or the complementary
+                // long way when |sagitta| > chord/2. We must NOT force the span
+                // sign to match the sagitta — `angle_start + span` has to land
+                // exactly on `end`, and the natural span already does that.
+                // (Forcing the sign sent the sampler around the WRONG side of
+                // the circle, so wavy/springy arcs and on-curve markers ended up
+                // on the missing part of the circle. Fixed 2026-06-10.)
                 let a0 = (start.y - cy).atan2(start.x - cx);
                 let a1 = (end.y - cy).atan2(end.x - cx);
                 let mut span = a1 - a0;
@@ -336,9 +477,6 @@ impl BaseCurve {
                     } else {
                         span + 2.0 * std::f64::consts::PI
                     };
-                }
-                if span.signum() != sgn {
-                    span = -span;
                 }
                 let length = r * span.abs();
                 BaseCurve::Arc {

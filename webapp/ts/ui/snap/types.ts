@@ -61,15 +61,16 @@ export interface SnapTarget0D {
 /**
  * A curve-like snap target. Only `closest(p)` lives on the interface; the
  * pairwise intersection routine lives as a top-level dispatch in
- * `intersect.ts` (`intersect(a, b, near) → Point | null`) — that keeps a
+ * `intersect.ts` (`intersectAll(a, b) → Point[]`) — that keeps a
  * primitive's surface minimal and avoids a circular import between
  * primitives and the intersection table.
  *
- * The dispatch returns the crossing nearest to `near` because two curves
- * can cross at multiple points (line meeting an arc, arc meeting arc).
- * When the two curves are coincident on a non-zero measure (collinear
- * lines, overlapping segments, concentric arcs with equal radii on
- * overlapping sweep), the dispatch returns null — the engine then falls
+ * The dispatch returns EVERY isolated crossing (two curves can cross at
+ * multiple points — a line through a circle, a cubic through a line…); the
+ * SnapStore persists each one as a snap point. When the two curves are
+ * coincident on a non-zero measure (collinear lines, overlapping segments,
+ * concentric arcs with equal radii on overlapping sweep), the dispatch
+ * returns [] — an overlap has no isolated crossing; the engine then falls
  * back to the single-curve projection, which matches the user's intuition
  * that an overlap behaves like one curve.
  */
@@ -79,12 +80,23 @@ export interface SnapTarget1D {
   /** Optional tag (e.g. "edge chord", "grid line", "tangent guide"). */
   readonly label?: string;
   /**
-   * True when this target represents a grid line. Used by the engine to
-   * tier intersections: object × object beats object × grid beats grid ×
-   * grid in the "pairwise crossing" branch.
+   * True when this target represents a grid line. Grid lines never enter the
+   * SnapStore (they're infinite and position-dependent); the engine builds
+   * them lazily at the pointer per query and tiers their crossings below the
+   * stored object × object intersections.
    */
   readonly isGrid?: boolean;
   closest(p: Point): ClosestResult;
+  /**
+   * Samples this target as a polyline (consecutive points → segments) for the
+   * GENERIC intersection fallback in `intersect.ts`. Implemented by FINITE
+   * curves (segment / arc / bezier / ellipse); a closed loop (ellipse) repeats
+   * its first point at the end. Infinite targets (LineTarget) omit it — they're
+   * handled only by the closed-form intersection table. Implementing this on a
+   * new finite target gives it intersections with every other finite target
+   * for free, with no per-pair math.
+   */
+  polyline?(): Point[];
 }
 
 /** Either kind. */

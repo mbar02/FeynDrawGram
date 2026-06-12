@@ -74,7 +74,7 @@ export class ViewOptionsPanel {
 
     this.container.appendChild(this.buildGridGroup());
     this.container.appendChild(this.buildSnapTargetsGroup());
-    this.container.appendChild(this.buildThresholdGroup());
+    // (Snap radius is a fixed constant now — no control.)
 
     // Initial sync: the controls were just built from the current state, so
     // this is mostly a no-op — but it covers any state mutation between
@@ -183,22 +183,6 @@ export class ViewOptionsPanel {
     return row;
   }
 
-  /* ---- Threshold ---------------------------------------------------------- */
-
-  private buildThresholdGroup(): HTMLElement {
-    const group = sectionGroup("Snap radius");
-    const row = labelRow("Threshold (screen px)");
-    const input = numberInput((v) => {
-      if (v >= 0) this.viewState.update({ snapThreshold: v });
-    });
-    this.syncFns.push((s) => {
-      input.value = String(s.snapThreshold);
-    });
-    row.appendChild(input);
-    group.appendChild(row);
-    return group;
-  }
-
   /* ------------------------------------------------------------------------ */
 
   private syncControls(s: ViewStateData): void {
@@ -232,18 +216,3 @@ function labelRow(text: string): HTMLElement {
   return row;
 }
 
-/**
- * Number input that fires `onCommit` whenever the user finishes editing
- * (blur or Enter). Using `change` instead of `input` avoids feeding partial
- * inputs (e.g. an empty string halfway through retyping) into ViewState.
- */
-function numberInput(onCommit: (v: number) => void): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "number";
-  input.step = "any";
-  input.addEventListener("change", () => {
-    const v = parseFloat(input.value);
-    if (Number.isFinite(v)) onCommit(v);
-  });
-  return input;
-}

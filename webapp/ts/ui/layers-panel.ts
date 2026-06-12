@@ -1,17 +1,27 @@
 /* =============================================================================
- * ui/layers-panel.ts — Live list of scene objects, with click-to-select
+ * ui/layers-panel.ts — Live list of scene objects: select, reorder, show/hide
  * -----------------------------------------------------------------------------
  * Subscribes to the WASM Scene's events and rebuilds the right sidebar's
- * Layers list on every change. Each entry is one scene object (top = highest
- * z-index). Clicking an entry selects that object via WasmSelectionModel,
- * which is the same path the SelectTool uses, so the PropertyPanel updates
- * automatically.
+ * Layers list on every change. Each entry is one scene object; the top row is
+ * the FRONT-most object (drawn last). Clicking an entry selects that object
+ * via WasmSelectionModel (Shift+click toggles it in the multi-selection), the
+ * same path the SelectTool uses, so the PropertyPanel updates automatically.
  *
- * Drag-to-reorder: dragging a row reassigns z-indices so the new top→bottom
- * order matches the list (top row = highest z), in one undo gesture. Reuses
- * the shared `makeListReorderable` helper (same one the Path edge-list uses).
- * A visibility toggle is still NOT here — first version is reorder +
- * click-to-select.
+ * Stacking order IS the scene's object Vec (first = back, last = front). The
+ * panel shows that Vec reversed (top = front). Drag-to-reorder hands the new
+ * order to `scene.reorderObjects`, which permutes the Vec in one undoable
+ * step. Reuses the shared `makeListReorderable` helper (same one the Path
+ * edge-list uses).
+ *
+ * VISIBILITY (the eye toggle, 2026-06-10): each row carries an eye button →
+ * `scene.setVisible(id, …)`, an UNDOABLE model update. A hidden object stays
+ * in the document (and in this list, dimmed, eye crossed) but is not drawn,
+ * not snappable, not hittable, and excluded from image exports. Hiding a
+ * selected object also drops it from the selection — its handles and property
+ * panel would otherwise point at something invisible.
+ *
+ * Hovering a row highlights the object on canvas at half alpha WITHOUT
+ * selecting it (`highlightObject`, same mechanism as the Path edge-list).
  * ========================================================================== */
 
 import type { Scene, SceneEvent, SceneObject } from "../generated/wasm/engine.js";
@@ -19,10 +29,16 @@ import { mapsToObjects } from "./svg-renderer.js";
 import { makeListReorderable } from "./dnd-reorder.js";
 import type { WasmSelectionModel } from "./wasm-selection.js";
 
+/** Inline eye icons (open / crossed) for the visibility toggle. */
+const EYE_STROKE =
+  'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+const EYE_OPEN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path ${EYE_STROKE} d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle ${EYE_STROKE} cx="12" cy="12" r="3"/></svg>`;
+const EYE_CLOSED = `<svg viewBox="0 0 24 24" aria-hidden="true"><path ${EYE_STROKE} d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle ${EYE_STROKE} cx="12" cy="12" r="3"/><line ${EYE_STROKE} x1="4" y1="20" x2="20" y2="4"/></svg>`;
+
 export class LayersPanel {
   private readonly subscriptionToken: number;
   private readonly cleanupDnd: () => void;
-  /** The objects currently shown, in displayed (z-descending) order. Set by
+  /** The objects currently shown, in displayed (front→back) order. Set by
    *  render(); read by reorder() so drag indices match the visible rows. */
   private ordered: SceneObject[] = [];
 
@@ -30,6 +46,10 @@ export class LayersPanel {
     private readonly list: HTMLElement,
     private readonly scene: Scene,
     private readonly selection: WasmSelectionModel,
+    /** Highlight an object on the canvas at half alpha WITHOUT selecting it
+     *  (null clears). Used on row hover; a no-op for hidden objects (they have
+     *  no rendered element to highlight). */
+    private readonly highlightObject: (id: string | null) => void = () => {},
   ) {
     // Rebuild on every scene mutation. We also rebuild on selection change so
     // the highlighted row tracks the current selection.
@@ -54,97 +74,112 @@ export class LayersPanel {
   }
 
   private render(): void {
+    // Clear any stale canvas highlight (a hovered row may have just been
+    // rebuilt under the cursor, so its mouseleave never fires).
+    this.highlightObject(null);
     this.list.replaceChildren();
 
     const objects: SceneObject[] = (
       Array.from(this.scene.listObjects()) as unknown[]
     ).map((o) => mapsToObjects(o) as SceneObject);
 
-    // Sort by z-index descending so the top row is "above" in z (matches the
-    // mental model used by Photoshop/Figma/Inkscape: top of the list = top
-    // of the canvas).
-    objects.sort((a, b) => zIndex(b) - zIndex(a));
+    // The scene Vec is the stacking order (first = back, last = front). Show it
+    // REVERSED so the top row is the front-most object (Photoshop/Figma/
+    // Inkscape convention). `ordered` holds this displayed (front→back) order so
+    // reorder()'s drag indices line up with the visible rows.
+    objects.reverse();
     this.ordered = objects;
 
     const selectedIds = new Set(this.scene.getSelection());
 
     for (const obj of objects) {
-      const li = document.createElement("li");
-      li.className = "fdg-layer";
-      li.setAttribute("role", "option");
-      li.setAttribute("aria-selected", String(selectedIds.has(obj.id)));
-      li.dataset.id = obj.id;
-      li.draggable = true; // reorder handle (the whole row); click still selects
-
-      // Tiny type-tag pill so the row reads as e.g. "edge  edge#3".
-      const tag = document.createElement("span");
-      tag.className = "fdg-layer__tag";
-      tag.textContent = obj.type;
-
-      const name = document.createElement("span");
-      name.className = "fdg-layer__name";
-      name.textContent = obj.id;
-
-      li.append(tag, name);
-
-      li.addEventListener("click", (ev) => {
-        if (ev.shiftKey) {
-          const current = this.scene.getSelection();
-          const next = current.includes(obj.id)
-            ? current.filter((x) => x !== obj.id)
-            : [...current, obj.id];
-          this.selection.select(next);
-        } else {
-          this.selection.select([obj.id]);
-        }
-      });
-
-      this.list.appendChild(li);
+      this.list.appendChild(this.buildRow(obj, selectedIds.has(obj.id)));
     }
+  }
+
+  private buildRow(obj: SceneObject, selected: boolean): HTMLElement {
+    const hidden = obj.visible === false;
+
+    const li = document.createElement("li");
+    li.className = hidden ? "fdg-layer fdg-layer--hidden" : "fdg-layer";
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", String(selected));
+    li.dataset.id = obj.id;
+    li.draggable = true; // reorder handle (the whole row); click still selects
+
+    // Tiny type-tag pill so the row reads as e.g. "edge  edge#3".
+    const tag = document.createElement("span");
+    tag.className = "fdg-layer__tag";
+    tag.textContent = obj.type;
+
+    const name = document.createElement("span");
+    name.className = "fdg-layer__name";
+    name.textContent = obj.id;
+
+    // Visibility toggle. stopPropagation so the click doesn't ALSO select.
+    const eye = document.createElement("button");
+    eye.type = "button";
+    eye.className = "fdg-layer__eye";
+    eye.title = hidden ? "Show" : "Hide";
+    eye.setAttribute("aria-pressed", String(!hidden));
+    eye.innerHTML = hidden ? EYE_CLOSED : EYE_OPEN;
+    eye.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      this.setVisible(obj.id, hidden);
+    });
+
+    li.append(tag, name, eye);
+
+    li.addEventListener("click", (ev) => {
+      if (ev.shiftKey) {
+        const current = this.scene.getSelection();
+        const next = current.includes(obj.id)
+          ? current.filter((x) => x !== obj.id)
+          : [...current, obj.id];
+        this.selection.select(next);
+      } else {
+        this.selection.select([obj.id]);
+      }
+    });
+
+    // Hover → half-alpha highlight on canvas, without selecting. Harmless for
+    // hidden objects: there is no rendered element, so nothing lights up.
+    li.addEventListener("mouseenter", () => this.highlightObject(obj.id));
+    li.addEventListener("mouseleave", () => this.highlightObject(null));
+
+    return li;
+  }
+
+  /**
+   * Shows/hides an object via the engine (undoable; the `updated` event
+   * repaints canvas, snap store and this list). Hiding a SELECTED object also
+   * drops it from the selection: its handles and property panel would
+   * otherwise keep pointing at something invisible.
+   */
+  private setVisible(id: string, visible: boolean): void {
+    if (!visible) {
+      const current = this.scene.getSelection();
+      if (current.includes(id)) {
+        this.selection.select(current.filter((x) => x !== id));
+      }
+    }
+    this.scene.setVisible(id, visible);
   }
 
   /**
    * Applies a drag-reorder of the displayed rows: moves the object from row
-   * `from` to row `to`, then reassigns EVERY object's z-index so the new
-   * top→bottom order sticks (top row = highest z). All updates are one undo
-   * gesture. Reassigning all of them also normalizes the z-indices to 0..n−1,
-   * which is harmless and keeps them compact.
+   * `from` to row `to`, then hands the resulting order to the engine.
    */
   private reorder(from: number, to: number): void {
-    const next = this.ordered.slice();
-    if (from < 0 || from >= next.length) return;
-    const [moved] = next.splice(from, 1);
+    const displayed = this.ordered.slice();
+    if (from < 0 || from >= displayed.length) return;
+    const [moved] = displayed.splice(from, 1);
     if (!moved) return;
-    next.splice(to, 0, moved);
-
-    this.scene.beginGesture();
-    try {
-      const n = next.length;
-      next.forEach((obj, i) => this.setZIndex(obj, n - 1 - i));
-    } finally {
-      this.scene.endGesture();
-    }
+    displayed.splice(to, 0, moved);
+    // `displayed` is front→back; the scene Vec is back→front, so reverse the
+    // ids before handing the new order to the engine. reorderObjects records
+    // its own single undoable step (a Reorder command).
+    const vecIds = displayed.map((o) => o.id).reverse();
+    this.scene.reorderObjects(vecIds);
   }
-
-  /** Dispatches a z-index update to the right update_* method for the object. */
-  private setZIndex(obj: SceneObject, z: number): void {
-    switch (obj.type) {
-      case "node":
-        this.scene.updateNode(obj.id, { zIndex: z });
-        break;
-      case "edge":
-        this.scene.updateEdge(obj.id, { zIndex: z });
-        break;
-      case "text":
-        this.scene.updateText(obj.id, { zIndex: z });
-        break;
-      case "path":
-        this.scene.updatePath(obj.id, { zIndex: z });
-        break;
-    }
-  }
-}
-
-function zIndex(obj: SceneObject): number {
-  return (obj as unknown as { zIndex: number }).zIndex;
 }

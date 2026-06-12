@@ -8,11 +8,11 @@
 # single source of truth), so menu actions are real, type-checked functions.
 # Object types and their editable PROPERTIES live in ts/core/objects.ts.
 #
-# The toolbar holds ONE tool per scene object type (plus Select). Quick presets
-# (e.g. "photon" = a wavy edge) are NOT tools: they live in ts/core/presets.ts
-# and will be offered by a separate contextual menu, not on this strip. Every
-# tool id here must be a valid ToolId ("select" | ObjectType, derived in
-# ts/types.ts from the schema).
+# The toolbar holds ONE tool per scene object type, plus the navigation tools
+# Select and Pan. Quick presets (e.g. "photon" = a wavy edge) are NOT tools:
+# they live in ts/core/presets.ts and are offered by the property panel's
+# preset bar, not on this strip. Every tool id here must be a valid ToolId
+# ("select" | "pan" | ObjectType, see ts/types.ts).
 #
 # SCHEMA (field description)
 # -----------------------------------------------------------------------------
@@ -27,22 +27,26 @@
 toolbar:
   - id: select
     label: Select
-    shortcut: "V"
+    shortcut: "Escape"
     icon: cursor
+  - id: pan
+    label: Pan
+    shortcut: "M"
+    icon: hand
 
   - separator: true
 
   - id: node
     label: Node
-    shortcut: "N"
+    shortcut: "P"
     icon: node
   - id: edge
     label: Edge
-    shortcut: "E"
+    shortcut: "L"
     icon: line
   - id: path
     label: Path
-    shortcut: "P"
+    shortcut: "F"
     icon: path
 
   - separator: true

@@ -91,7 +91,7 @@ fn merge_node(acc: &mut NodePatch, next: NodePatch) {
     merge_patch_fields!(
         acc,
         next,
-        [z_index, shape, stroke, filling, center, direction]
+        [visible, shape, stroke, filling, center, direction]
     );
 }
 
@@ -99,16 +99,16 @@ fn merge_edge(acc: &mut EdgePatch, next: EdgePatch) {
     merge_patch_fields!(
         acc,
         next,
-        [z_index, start, end, curvature, stroke, line_type, multiplicity, markers]
+        [visible, start, end, curvature, stroke, line_type, multiplicity, markers]
     );
 }
 
 fn merge_text(acc: &mut TextPatch, next: TextPatch) {
-    merge_patch_fields!(acc, next, [z_index, position, align_x, align_y, content]);
+    merge_patch_fields!(acc, next, [visible, position, align_x, align_y, content]);
 }
 
 fn merge_path(acc: &mut PathPatch, next: PathPatch) {
-    merge_patch_fields!(acc, next, [z_index, edges, filling]);
+    merge_patch_fields!(acc, next, [visible, edges, filling]);
 }
 
 /// Merges `next` into `acc`, in-place. Returns Ok if both patches are of the
@@ -193,20 +193,43 @@ pub struct DroppedEdgeRef {
     pub edge_ref: EdgeRef,
 }
 
+/// One object removed as part of a batch (see `Command::RemovedMany`). Same
+/// payload as a single `Removed`: the object snapshot, its Vec index at
+/// removal time (so undo re-inserts it at the same stacking position), plus
+/// the EdgeRefs that removing it stripped from any Path.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Removal {
+    pub snapshot: SceneObject,
+    /// Position in the object Vec (= stacking order) at removal time.
+    pub index: usize,
+    pub path_refs_dropped: Vec<DroppedEdgeRef>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Command {
-    /// An object was added. Undo removes it; redo re-adds the same snapshot.
-    Created { snapshot: SceneObject },
+    /// An object was added at Vec position `index` (the stacking slot — e.g. a
+    /// new edge is inserted at 0 = bottom). Undo removes it; redo re-inserts
+    /// the same snapshot at the same index.
+    Created { snapshot: SceneObject, index: usize },
 
-    /// An object was removed. Undo re-adds the snapshot and (for Edge
+    /// An object was removed from Vec position `index`. Undo re-inserts the
+    /// snapshot at that index (restoring its stacking position) and (for Edge
     /// removals) restores every EdgeRef that was stripped from the paths.
     /// Redo removes the object again and re-strips the paths.
     Removed {
         snapshot: SceneObject,
+        /// Position in the object Vec (= stacking order) at removal time.
+        index: usize,
         /// EdgeRefs that were stripped from paths because of THIS removal.
         /// Empty unless `snapshot` is an Edge.
         path_refs_dropped: Vec<DroppedEdgeRef>,
     },
+
+    /// Several objects were removed in one user action (e.g. "delete the
+    /// selection"). One Command so a single undo brings them all back. Undo
+    /// re-adds them (and restores stripped EdgeRefs) in REVERSE order; redo
+    /// removes them again in forward order.
+    RemovedMany { removals: Vec<Removal> },
 
     /// One or more objects had fields changed. Undo applies each `backward`;
     /// redo applies each `forward`.
@@ -250,8 +273,8 @@ macro_rules! capture {
 /// Builds a NodePatch carrying the OLD values of every field set in `forward`.
 pub fn backward_for_node(obj: &crate::objects::Node, forward: &NodePatch) -> NodePatch {
     let mut back = NodePatch::default();
-    if forward.z_index.is_some() {
-        back.z_index = Some(obj.common.z_index);
+    if forward.visible.is_some() {
+        back.visible = Some(obj.common.visible);
     }
     if forward.shape.is_some() {
         back.shape = Some(obj.glyph.shape);
@@ -269,8 +292,8 @@ pub fn backward_for_node(obj: &crate::objects::Node, forward: &NodePatch) -> Nod
 /// Builds an EdgePatch carrying the OLD values of every field set in `forward`.
 pub fn backward_for_edge(obj: &crate::objects::Edge, forward: &EdgePatch) -> EdgePatch {
     let mut back = EdgePatch::default();
-    if forward.z_index.is_some() {
-        back.z_index = Some(obj.common.z_index);
+    if forward.visible.is_some() {
+        back.visible = Some(obj.common.visible);
     }
     capture!(
         back,
@@ -284,8 +307,8 @@ pub fn backward_for_edge(obj: &crate::objects::Edge, forward: &EdgePatch) -> Edg
 /// Builds a TextPatch carrying the OLD values of every field set in `forward`.
 pub fn backward_for_text(obj: &crate::objects::Text, forward: &TextPatch) -> TextPatch {
     let mut back = TextPatch::default();
-    if forward.z_index.is_some() {
-        back.z_index = Some(obj.common.z_index);
+    if forward.visible.is_some() {
+        back.visible = Some(obj.common.visible);
     }
     capture!(back, obj, forward, [position, align_x, align_y, content]);
     back
@@ -294,8 +317,8 @@ pub fn backward_for_text(obj: &crate::objects::Text, forward: &TextPatch) -> Tex
 /// Builds a PathPatch carrying the OLD values of every field set in `forward`.
 pub fn backward_for_path(obj: &crate::objects::PathObject, forward: &PathPatch) -> PathPatch {
     let mut back = PathPatch::default();
-    if forward.z_index.is_some() {
-        back.z_index = Some(obj.common.z_index);
+    if forward.visible.is_some() {
+        back.visible = Some(obj.common.visible);
     }
     capture!(back, obj, forward, [edges, filling]);
     back

@@ -21,6 +21,7 @@
 import type { Point } from "../../core/geometry.js";
 import type {
   CurveMarker,
+  Scene,
   SceneObject,
 } from "../../generated/wasm/engine.js";
 import type { ViewStateData } from "../view-state.js";
@@ -31,7 +32,7 @@ import {
   LineTarget,
   SegmentTarget,
 } from "./primitives.js";
-import { nodeInteractiveAtZoom } from "../node-metrics.js";
+import { MIN_NODE_INTERACTIVE_PX, nodeMaxDim } from "../node-metrics.js";
 import type { SnapTarget0D, SnapTarget1D } from "./types.js";
 
 /* -------------------------------------------------------------------------- */
@@ -39,16 +40,36 @@ import type { SnapTarget0D, SnapTarget1D } from "./types.js";
 /* -------------------------------------------------------------------------- */
 
 /**
+ * One 1-D contribution: the curve plus an optional ZOOM GATE — the view zoom
+ * below which the curve (and any intersection derived from it) must be
+ * ignored. The gate is resolved at QUERY time by the engine, not here: the
+ * SnapStore is zoom-independent (it only rebuilds on flag changes), so a
+ * build-time gate would freeze whatever zoom happened to be current.
+ */
+export interface Contribution1D {
+  target: SnapTarget1D;
+  minZoom?: number;
+}
+
+/**
  * Enumerates every 0-D and 1-D snap target contributed by a scene object,
  * filtered by the current objectSnap flags. The arrays are returned together
- * so the engine can iterate both without re-dispatching.
+ * so the store can iterate both without re-dispatching.
  */
 export function targetsForObject(
   obj: SceneObject,
   view: ViewStateData,
-): { p0: SnapTarget0D[]; p1: SnapTarget1D[] } {
+  scene: Scene,
+): { p0: SnapTarget0D[]; p1: Contribution1D[] } {
   const p0: SnapTarget0D[] = [];
-  const p1: SnapTarget1D[] = [];
+  const p1: Contribution1D[] = [];
+  // Hidden objects (Layers panel eye) contribute NO snap targets. The store
+  // re-derives contributions on the `updated` event setVisible emits, so a
+  // toggle adds/removes the targets (and their intersections) automatically.
+  if (obj.visible === false) return { p0, p1 };
+  const add1 = (target: SnapTarget1D, minZoom?: number): void => {
+    p1.push(minZoom === undefined ? { target } : { target, minZoom });
+  };
   const flags = view.objectSnap;
 
   switch (obj.type) {
@@ -56,13 +77,18 @@ export function targetsForObject(
       if (flags.nodeCenters) {
         p0.push({ kind: "0d", point: obj.center, label: "node center" });
       }
-      if (flags.nodeBorders && nodeInteractiveAtZoom(obj.shape, view.zoom)) {
+      if (flags.nodeBorders) {
         // The node's OUTLINE as 1-D targets: an EllipseTarget for round
-        // silhouettes, segment edges for the polygonal ones. Snap projects
-        // onto the border (intersections with ellipses are not computed).
-        // Suppressed when the node is too small on screen — only its center
-        // (above) stays snappable, matching the handle overlay.
-        for (const t of nodeBorderTargets(obj)) p1.push(t);
+        // silhouettes, segment/bezier edges for the polygonal ones. Gated by
+        // screen size at QUERY time: below `minZoom` the node is too small on
+        // screen to border-snap (matching the handle overlay), and only its
+        // center (above) stays snappable. maxDim·zoom ≥ THRESHOLD ⟺
+        // zoom ≥ THRESHOLD/maxDim.
+        const maxDim = nodeMaxDim(obj.shape);
+        if (maxDim > 0) {
+          const minZoom = MIN_NODE_INTERACTIVE_PX / maxDim;
+          for (const t of nodeBorderTargets(obj)) add1(t, minZoom);
+        }
       }
       return { p0, p1 };
     }
@@ -112,9 +138,9 @@ export function targetsForObject(
         //   - everything else (straight chord) → SegmentTarget
         const c = obj.curvature;
         if (c.kind === "arc" && c.sagitta !== 0) {
-          p1.push(new ArcTarget(obj.start, obj.end, c.sagitta, "edge arc"));
+          add1(new ArcTarget(obj.start, obj.end, c.sagitta, "edge arc"));
         } else if (c.kind === "bezier") {
-          p1.push(
+          add1(
             new BezierTarget(
               obj.start,
               obj.end,
@@ -124,7 +150,7 @@ export function targetsForObject(
             ),
           );
         } else {
-          p1.push(new SegmentTarget(obj.start, obj.end, "edge segment"));
+          add1(new SegmentTarget(obj.start, obj.end, "edge segment"));
         }
       }
       if (flags.bezierTangentHandles && obj.curvature.kind === "bezier") {
@@ -134,14 +160,14 @@ export function targetsForObject(
         // the user line up a NEW curve with an existing one's tangents.
         const tStart = obj.curvature.startTangent;
         const tEnd = obj.curvature.endTangent;
-        p1.push(
+        add1(
           new LineTarget(
             obj.start,
             { x: Math.cos(degToRad(tStart.angle)), y: Math.sin(degToRad(tStart.angle)) },
             "bezier start tangent",
           ),
         );
-        p1.push(
+        add1(
           new LineTarget(
             obj.end,
             { x: Math.cos(degToRad(tEnd.angle)), y: Math.sin(degToRad(tEnd.angle)) },
@@ -153,7 +179,7 @@ export function targetsForObject(
         for (const marker of obj.markers ?? []) {
           p0.push({
             kind: "0d",
-            point: markerCenter(marker, obj.start, obj.end),
+            point: markerCenter(marker, obj, scene),
             label: "marker center",
           });
         }
@@ -219,7 +245,7 @@ export function gridTargetsFor(
  * the shape (`translate(center) rotate(direction)`).
  *   - ellipse / otimes / ocross → one EllipseTarget (the outer ellipse);
  *   - box / boxcross            → the 4 rectangle edges;
- *   - arrow                     → the 3 triangle edges;
+ *   - arrow                     → 2 straight edges + 1 cubic (the bulged back);
  *   - cross                     → the 2 stroke arms (its only geometry).
  */
 function nodeBorderTargets(
@@ -236,6 +262,13 @@ function nodeBorderTargets(
   });
   const seg = (a: Point, b: Point): SegmentTarget =>
     new SegmentTarget(a, b, "node border");
+  // A cubic tangent (angle in degrees, length) pointing from a world endpoint
+  // toward a world control point — lets us rebuild a BezierTarget directly from
+  // control points expressed in world space (matching the renderer's path).
+  const tan = (from: Point, ctrl: Point): { angle: number; length: number } => ({
+    angle: (Math.atan2(ctrl.y - from.y, ctrl.x - from.x) * 180) / Math.PI,
+    length: Math.hypot(ctrl.x - from.x, ctrl.y - from.y),
+  });
 
   switch (shape.kind) {
     case "ellipse":
@@ -256,12 +289,26 @@ function nodeBorderTargets(
       return [seg(a, b), seg(b, c), seg(c, d), seg(d, a)];
     }
     case "arrow": {
+      // Mirrors the renderer's path (svg-renderer.ts, "arrow" case):
+      //   M (-hx, hy) → L (hx, 0) → L (-hx, -hy)
+      //               → cubic back, bulging toward +x, ending at (-hx, hy).
+      // So the silhouette is 2 straight edges + 1 cubic back. Snapping the cubic
+      // (rather than a straight base) makes projection AND intersections track
+      // the real outline.
       const hx = shape.width / 2;
       const hy = shape.height / 2;
       const tip = w(hx, 0);
-      const b1 = w(-hx, hy);
-      const b2 = w(-hx, -hy);
-      return [seg(tip, b1), seg(b1, b2), seg(b2, tip)];
+      const top = w(-hx, -hy); // top-left corner
+      const bot = w(-hx, hy); // bottom-left corner
+      // Back cubic control points (renderer-relative ctrls from `top`:
+      // (hx/4, hy/2) then (hx/4, 3·hy/2)) expressed in local → world space.
+      const c1 = w((-3 * hx) / 4, -hy / 2); // near `top`
+      const c2 = w((-3 * hx) / 4, hy / 2); // near `bot`
+      return [
+        seg(bot, tip),
+        seg(tip, top),
+        new BezierTarget(top, bot, tan(top, c1), tan(bot, c2), "node border"),
+      ];
     }
     case "cross": {
       const hx = shape.width / 2;
@@ -276,18 +323,74 @@ function nodeBorderTargets(
 /* -------------------------------------------------------------------------- */
 
 /**
- * Approximate marker center along an edge's chord at `position`%. This
- * mirrors the renderer's `renderInlineMarker` — wrong for curved edges,
- * fine for straight ones, replaced when curve sampling lands. Until then,
- * keeping it identical to what the user sees on screen avoids the surprise
- * of snapping somewhere visibly different from the rendered marker.
+ * Marker center along an edge's corrected BASELINE at `position`% (by arc
+ * length). Mirrors the renderer's `renderInlineMarker`, which places markers on
+ * the baseline (the endpoint-corrected curve the decoration wraps around, NOT
+ * the wiggle and NOT the chord) — so snapping to a marker lands exactly where it
+ * is drawn, even on curved/wavy edges. Uses the same `sampleEdgeBaseline`
+ * sampler the renderer uses, then walks it by arc length.
  */
-function markerCenter(marker: CurveMarker, start: Point, end: Point): Point {
-  const t = marker.position / 100;
-  return {
-    x: start.x + (end.x - start.x) * t,
-    y: start.y + (end.y - start.y) * t,
-  };
+function markerCenter(
+  marker: CurveMarker,
+  edge: Extract<SceneObject, { type: "edge" }>,
+  scene: Scene,
+): Point {
+  const baseline = scene.sampleEdgeBaseline(
+    edge.start,
+    edge.end,
+    edge.curvature,
+    edge.lineType,
+    0,
+  ) as unknown as ReadonlyArray<Point>;
+  return pointAlongPolyline(baseline, marker.position / 100);
+}
+
+/**
+ * Point at fraction `t` of a polyline's arc length. `t` outside [0,1]
+ * extrapolates along the first/last segment (matching the renderer's marker
+ * placement and the engine's "position may be <0 or >100" contract).
+ */
+function pointAlongPolyline(poly: ReadonlyArray<Point>, t: number): Point {
+  const n = poly.length;
+  if (n === 0) return { x: 0, y: 0 };
+  if (n === 1) return { x: poly[0]!.x, y: poly[0]!.y };
+
+  const segLen: number[] = [];
+  let total = 0;
+  for (let i = 0; i + 1 < n; i++) {
+    const L = Math.hypot(poly[i + 1]!.x - poly[i]!.x, poly[i + 1]!.y - poly[i]!.y);
+    segLen.push(L);
+    total += L;
+  }
+  if (total === 0) return { x: poly[0]!.x, y: poly[0]!.y };
+
+  const target = t * total;
+  if (target <= 0) {
+    const a = poly[0]!;
+    const b = poly[1]!;
+    const first = segLen[0]!;
+    const u = first === 0 ? 0 : target / first;
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  }
+  if (target >= total) {
+    const a = poly[n - 2]!;
+    const b = poly[n - 1]!;
+    const last = segLen[n - 2]!;
+    const u = last === 0 ? 0 : (target - (total - last)) / last;
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  }
+  let acc = 0;
+  for (let i = 0; i < segLen.length; i++) {
+    const L = segLen[i]!;
+    if (acc + L >= target) {
+      const a = poly[i]!;
+      const b = poly[i + 1]!;
+      const f = L === 0 ? 0 : (target - acc) / L;
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+    }
+    acc += L;
+  }
+  return { x: poly[n - 1]!.x, y: poly[n - 1]!.y };
 }
 
 function degToRad(deg: number): number {

@@ -18,7 +18,8 @@
  *                       bounding box the rect merely TOUCHES (≥ 1 point).
  *     Visually: solid border for contain, dashed border for intersect, so
  *     the user can tell which mode is active before releasing. Shift held
- *     ADDS to the current selection (union) instead of replacing it.
+ *     TOGGLES the boxed objects against the current selection (already-selected
+ *     ones get deselected, unselected ones get selected) instead of replacing.
  *     If pointer-down on empty canvas does NOT drag (mouse-up at the same
  *     spot), the rubber-band collapses to a zero-area rect and selects
  *     nothing — effectively a "click-on-background clears selection" UX
@@ -91,8 +92,8 @@ export class SelectTool implements ToolHandler {
     anchor: Point;
     /** Selection that was active when the drag started — used for shift-add. */
     baseSelection: string[];
-    /** Whether shift was held at pointer-down (commit will union, not replace). */
-    extend: boolean;
+    /** Whether shift was held at pointer-down (commit will TOGGLE, not replace). */
+    shiftHeld: boolean;
     /** Live rect element drawn into the ghost group. */
     rectEl: SVGRectElement;
   } | null = null;
@@ -127,6 +128,14 @@ export class SelectTool implements ToolHandler {
   ) {}
 
   onPointerDown(p: Point, ev: PointerEvent): void {
+    // Plain left button only. Skip non-left buttons AND any Ctrl-held press:
+    // on macOS, Control+left-click is a secondary (context-menu) click — it
+    // arrives as `button === 0` with `ctrlKey === true` and is followed by a
+    // contextmenu/pointercancel instead of a clean pointerup, which otherwise
+    // started a rubber-band that never selected and left an inert rectangle
+    // stuck on the canvas. (pointercancel is also handled now as a safety net.)
+    if (ev.button !== 0 || ev.ctrlKey) return;
+
     // Handle drags take priority: a click on a handle circle must not start
     // rubber-band selection or change the selection.
     if (this.dragController.tryStartDrag(p, ev)) {
@@ -179,7 +188,7 @@ export class SelectTool implements ToolHandler {
     this.rubber = {
       anchor,
       baseSelection: this.scene.getSelection(),
-      extend: ev.shiftKey,
+      shiftHeld: ev.shiftKey,
       rectEl,
     };
   }
@@ -225,7 +234,7 @@ export class SelectTool implements ToolHandler {
     }
     if (this.rubber === null) return;
     const cursor = this.clientToSceneRaw(ev.clientX, ev.clientY);
-    const { anchor, baseSelection, extend } = this.rubber;
+    const { anchor, baseSelection, shiftHeld } = this.rubber;
 
     // Tear down the visual rect first so a thrown exception in selection
     // logic can't leave a ghost rect behind.
@@ -238,12 +247,12 @@ export class SelectTool implements ToolHandler {
     this.rubber = null;
 
     // Tiny rect: treat as background click. Replaces selection with empty
-    // unless shift was held (in which case "extend by nothing" is a no-op
-    // and the current selection survives).
+    // unless shift was held (in which case "toggle nothing" is a no-op and the
+    // current selection survives).
     const width = Math.abs(cursor.x - anchor.x);
     const height = Math.abs(cursor.y - anchor.y);
     if (width < DRAG_THRESHOLD && height < DRAG_THRESHOLD) {
-      if (!extend) this.selection.select([]);
+      if (!shiftHeld) this.selection.select([]);
       return;
     }
 
@@ -256,11 +265,24 @@ export class SelectTool implements ToolHandler {
     // Walk every rendered scene-object group, compare its bounding box
     // against the selection rect in screen space.
     const hits = this.objectsHitBy(anchor, cursor, contain);
-    const next = extend ? unionPreserveOrder(baseSelection, hits) : hits;
+    const next = shiftHeld ? toggleSelection(baseSelection, hits) : hits;
     this.selection.select(next);
   }
 
   onDeactivate(): void {
+    this.abortGesture();
+  }
+
+  /** The pointer gesture was cancelled by the browser/OS (e.g. a macOS
+   *  Control+click that fires a contextmenu, or capture lost). Tear down any
+   *  in-progress interaction so no inert rubber-band rectangle is left behind. */
+  onPointerCancel(): void {
+    this.abortGesture();
+  }
+
+  /** Aborts any in-progress handle-drag / move / rubber-band and clears its
+   *  transient state (shared by onDeactivate and onPointerCancel). */
+  private abortGesture(): void {
     if (this.dragController.isDragging()) {
       this.dragController.cancelDrag();
     }
@@ -520,19 +542,16 @@ function aabbOverlaps(a: AABB, b: AABB): boolean {
 }
 
 /**
- * Concatenates two id lists, dedup'ed, preserving the order of the FIRST
- * list (which is the prior selection). Used for shift-extend: prior
- * picks keep their original order; new picks appear after them in the
- * order the bbox walk found them.
+ * Shift box-selection = TOGGLE the hit objects against the prior selection:
+ * objects in the box that were already selected get DESELECTED, and ones that
+ * weren't get SELECTED. The prior picks that survive keep their original order;
+ * newly added picks come after, in bbox-walk order.
  */
-function unionPreserveOrder(base: string[], adds: string[]): string[] {
-  const seen = new Set(base);
-  const out = base.slice();
-  for (const id of adds) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push(id);
-  }
-  return out;
+function toggleSelection(base: string[], hits: string[]): string[] {
+  const hitSet = new Set(hits);
+  const baseSet = new Set(base);
+  const kept = base.filter((id) => !hitSet.has(id)); // were selected → drop
+  const added = hits.filter((id) => !baseSet.has(id)); // weren't → add
+  return [...kept, ...added];
 }
 

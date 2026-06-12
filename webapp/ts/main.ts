@@ -21,7 +21,7 @@ import type { Point } from "./core/geometry.js";
 import { queryShell } from "./ui/shell.js";
 import { ThemeController } from "./ui/theme.js";
 import { MenuBar } from "./ui/menubar.js";
-import { buildActions } from "./ui/actions.js";
+import { buildActions, type ViewActions } from "./ui/actions.js";
 import { Toolbar, toolLabel } from "./ui/toolbar.js";
 import { SidePanel } from "./ui/sidepanel.js";
 import { StatusBar } from "./ui/statusbar.js";
@@ -32,19 +32,26 @@ import { LayersPanel } from "./ui/layers-panel.js";
 import { SidePanelLayout } from "./ui/sidepanel-layout.js";
 import { SvgRenderer } from "./ui/svg-renderer.js";
 import { CanvasInput } from "./ui/canvas-input.js";
+import { SnapStore } from "./ui/snap/index.js";
 import { CanvasViewport } from "./ui/canvas-viewport.js";
 import { CanvasGrid } from "./ui/canvas-grid.js";
 import { ViewState } from "./ui/view-state.js";
 import { ViewOptionsPanel } from "./ui/view-options-panel.js";
-import { ToolPresets } from "./ui/tool-presets.js";
+import { CreationDraft } from "./ui/creation-draft.js";
 import { NodeTool } from "./ui/tools/node-tool.js";
 import { EdgeTool } from "./ui/tools/edge-tool.js";
 import { TextTool } from "./ui/tools/text-tool.js";
-import { PathTool } from "./ui/tools/path-tool.js";
+import { PathTool, buildPathFromSelectedEdges } from "./ui/tools/path-tool.js";
+import { PanTool } from "./ui/tools/pan-tool.js";
+import { showError } from "./ui/dialog.js";
 import { SelectTool } from "./ui/tools/select-tool.js";
 import { HandleOverlay } from "./ui/handles/overlay.js";
 import { HandleDragController } from "./ui/handles/drag.js";
 import initEngine, { Scene } from "./generated/wasm/engine.js";
+
+/** One View-menu zoom step ("±10%"). In and Out use ×STEP and ÷STEP — exact
+ *  multiplicative inverses, so a + followed by a − lands back where it was. */
+const ZOOM_MENU_STEP = 1.1;
 
 /**
  * Converts mouse coordinates (screen px) into SCENE coordinates by inverting
@@ -83,7 +90,29 @@ async function bootstrap(): Promise<void> {
   // --- Components -------------------------------------------------------
   const theme = new ThemeController();
   const statusBar = new StatusBar(refs.status);
-  const menuBar = new MenuBar(refs.menubarItems, refs.menuLayer, buildActions({ theme }));
+  // Viewport commands for the menu actions (View menu + File ▸ New/Open view
+  // reset). The viewport is constructed further down, so the action map gets
+  // this LATE-BOUND object: its methods are reassigned to the real viewport
+  // calls right after construction — by the time a menu action can run, the
+  // bindings are in place. The no-op defaults make the wiring order explicit.
+  const viewActions: ViewActions = {
+    resetView: () => {},
+    centerPage: () => {},
+    resetZoom: () => {},
+    zoom100: () => {},
+    zoomIn: () => {},
+    zoomOut: () => {},
+  };
+  const menuBar = new MenuBar(
+    refs.menubarItems,
+    refs.menuLayer,
+    buildActions({
+      theme,
+      scene,
+      sceneGroup: refs.sceneGroup,
+      view: viewActions,
+    }),
+  );
   const sidePanel = new SidePanel(refs.app, refs.sidepanel, refs.panelToggle);
 
   // Align the menu's theme tick with the actually-active theme. This matters
@@ -97,10 +126,26 @@ async function bootstrap(): Promise<void> {
   // only: the ids of all edges, used by the EdgesEditor for path.edges).
   const selection = new WasmSelectionModel(scene);
 
-  // Active preset per tool. TS-only, not persisted (session lifetime).
-  const toolPresets = new ToolPresets();
+  // The "to-be-created object" configuration, shared by the property panel
+  // (creation mode) and the creator tools (commit + live preview). TS-only,
+  // session lifetime — replaces the old per-tool active-preset store.
+  const draft = new CreationDraft();
 
-  const propertyPanel = new PropertyPanel(refs.properties, selection, toolPresets, {
+  // Transient half-alpha highlight of an object on canvas (hover affordance,
+  // no selection change). Direct DOM toggle (no repaint), scoped to the scene
+  // group so it doesn't hit the panel rows that also carry data-id. Shared by
+  // the Path edge-list rows AND the Layers panel rows.
+  const highlightObject = (id: string | null): void => {
+    for (const el of refs.sceneGroup.querySelectorAll(".fdg-highlight")) {
+      el.classList.remove("fdg-highlight");
+    }
+    if (id !== null) {
+      const el = refs.sceneGroup.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      el?.classList.add("fdg-highlight");
+    }
+  };
+
+  const propertyPanel = new PropertyPanel(refs.properties, selection, draft, {
     availableEdgeIds: () => {
       const all = Array.from(scene.listObjects()) as unknown[];
       const ids: string[] = [];
@@ -110,6 +155,7 @@ async function bootstrap(): Promise<void> {
       }
       return ids;
     },
+    highlightEdge: highlightObject,
   });
 
   // Renderer subscribes to the scene's events AND to selection changes, so
@@ -131,7 +177,7 @@ async function bootstrap(): Promise<void> {
   void grid;
 
   // Layers panel: live list of scene objects, click-to-select.
-  const layersPanel = new LayersPanel(refs.layers, scene, selection);
+  const layersPanel = new LayersPanel(refs.layers, scene, selection, highlightObject);
   void layersPanel;
 
   // Three-section sidebar: View Options | Properties | Layers, managed as one
@@ -174,18 +220,35 @@ async function bootstrap(): Promise<void> {
       viewport.fitPageInView(0.8, refs.sidepanel);
     }
   }
+  // Late-bind the menu view commands, now that the viewport exists. All the
+  // zoom commands anchor at the USABLE canvas centre (the SVG minus the
+  // overlay side panel), consistent with the boot framing.
+  viewActions.resetView = () => viewport.fitPageInView(0.8, refs.sidepanel);
+  viewActions.centerPage = () => viewport.centerPage(refs.sidepanel);
+  viewActions.resetZoom = () => viewport.resetZoom(0.8, refs.sidepanel);
+  viewActions.zoom100 = () => viewport.setZoom(1, refs.sidepanel);
+  // One menu step = ×1.1 / ÷1.1 (multiplicative inverses, so In then Out
+  // returns exactly to the starting zoom — "±10%" in the menu labels).
+  viewActions.zoomIn = () => viewport.zoomBy(ZOOM_MENU_STEP, refs.sidepanel);
+  viewActions.zoomOut = () => viewport.zoomBy(1 / ZOOM_MENU_STEP, refs.sidepanel);
   void viewport;
+
+  // Persistent snap-target store: subscribes to the scene's events and the
+  // view-option flags, and keeps every snap point/line (incl. all line×line
+  // intersections) precomputed. computeSnap queries it per pointer move.
+  const snapStore = new SnapStore(scene, viewState);
 
   // Canvas input: pointer/keyboard dispatch to the active tool. Receives the
   // scene group so client→scene coordinate math goes through the viewport,
-  // and the view state so the snap engine knows the current threshold,
-  // flags, and grid settings.
+  // the view state (grid settings + zoom for the snap radius), and the snap
+  // store the engine queries.
   const canvasInput = new CanvasInput(
     refs.svg,
     scene,
     refs.ghostGroup,
     refs.sceneGroup,
     viewState,
+    snapStore,
   );
   const handleDragController = new HandleDragController(scene);
   const handleOverlay = new HandleOverlay(
@@ -206,20 +269,49 @@ async function bootstrap(): Promise<void> {
       handleDragController,
     ),
   );
-  canvasInput.register(new NodeTool(scene, refs.svg, refs.ghostGroup, toolPresets));
-  canvasInput.register(new EdgeTool(scene, refs.ghostGroup, toolPresets));
+  canvasInput.register(new PanTool(refs.svg, viewState));
+  canvasInput.register(new NodeTool(scene, refs.svg, refs.ghostGroup, draft));
+  canvasInput.register(new EdgeTool(scene, refs.svg, refs.ghostGroup, draft));
   canvasInput.register(new TextTool(scene));
   canvasInput.register(new PathTool(scene, refs.ghostGroup));
 
   const toolbar = new Toolbar(refs.toolbar, (tool) => {
     statusBar.setTool(toolLabel(tool));
     canvasInput.setActive(tool);
+
+    if (tool === "path") {
+      // Polyline tool (owner spec): unlike the other creator tools it does NOT
+      // clear the selection — it USES the selected edges as the new Path's
+      // border. Activating it with edges selected builds the Path immediately
+      // and selects it (so its panel shows). A non-edge in the selection is an
+      // error; an empty selection just leaves the manual click-build available.
+      const sel = selection.getSelection();
+      if (sel.length > 0) {
+        if (sel.some((o) => o.type !== "edge")) {
+          void showError(
+            "The selection contains objects that aren't lines. Select only " +
+              "edges (lines) to use them as the polyline's fill border.",
+          );
+        } else {
+          // buildPathFromSelectedEdges inserts the path just below its lowest
+          // outline edge (default stacking) in a single undoable command.
+          const id = buildPathFromSelectedEdges(
+            scene,
+            sel.map((o) => o.id),
+          );
+          if (id !== null) selection.select([id]);
+        }
+      }
+      propertyPanel.setTool(tool);
+      return;
+    }
+
+    // Creator tools (node/edge/text) drop the selection FIRST: "draw new
+    // objects" mode, not "edit existing ones". Clearing before setTool lets the
+    // panel enter creation mode (edit the next object's settings) in one render.
+    // Select and Pan are NAVIGATION tools — they keep the selection meaningful.
+    if (tool !== "select" && tool !== "pan") selection.select([]);
     propertyPanel.setTool(tool);
-    // Switching to a creator tool implicitly drops the current selection:
-    // the user is in "draw new objects" mode, not "edit existing ones".
-    // SelectTool is the only tool that keeps the selection meaningful, so
-    // we only clear when leaving it.
-    if (tool !== "select") selection.select([]);
   });
   // Sync with the toolbar's initial tool so the canvas knows what's active
   // before the user's first click.
@@ -235,7 +327,6 @@ async function bootstrap(): Promise<void> {
 
   // --- Initial status bar state ----------------------------------------
   statusBar.setTool(toolLabel(toolbar.activeTool));
-  statusBar.setSelection(null);
   // Zoom is wired to ViewState below; no static initial value here.
 
   // --- Mouse tracking over the canvas ----------------------------------
@@ -263,6 +354,23 @@ async function bootstrap(): Promise<void> {
     fdgScene?: Scene;
     fdgSelection?: WasmSelectionModel;
   }).fdgSelection = selection;
+
+  // Guard against accidentally closing the tab and losing unsaved work (there
+  // is no auto-save yet). When the document has anything to lose — objects on
+  // the canvas, or undo/redo history — ask the browser to show its native
+  // "Leave site? Changes you made may not be saved" confirmation, which blocks
+  // the close until the user confirms. An empty, untouched page closes freely.
+  window.addEventListener("beforeunload", (ev: BeforeUnloadEvent) => {
+    const hasWork =
+      scene.canUndo() ||
+      scene.canRedo() ||
+      Array.from(scene.listObjects()).length > 0;
+    if (!hasWork) return;
+    ev.preventDefault();
+    // Legacy requirement: setting returnValue is what actually triggers the
+    // prompt in several browsers. The text is ignored — browsers show their own.
+    ev.returnValue = "";
+  });
 
   console.info("[FeynDrawGram] UI initialized.");
 }

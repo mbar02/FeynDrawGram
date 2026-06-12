@@ -18,5 +18,6 @@
 @import "components/canvas.css";
 @import "components/sidepanel.css";
 @import "components/statusbar.css";
+@import "components/dialog.css";
 
 @import "responsive.css";

@@ -12,6 +12,11 @@
  * (toggled in ts/ui/sidepanel.ts). Here we only define the visual skin.
  * ========================================================================== */
 
+/* By default, hide the error message for users with large screens */
+#fdg-mobile-blocker {
+  display: none;
+}
+
 /* Main breakpoint: below 768px we treat it as "mobile / narrow tablet" */
 @media (max-width: 768px) {
   /* Panel spans the full safe height and most of the width */
@@ -58,14 +63,40 @@
 
 /* Very narrow screens (phones in portrait) */
 @media (max-width: 420px) {
-  .fdg-menubar__brand span {
-    display: none; /* keep the logo only */
-  }
-}
+  /* Show the blocker message covering the entire screen */
+  #fdg-mobile-blocker {
+    display: flex; /* Use flexbox to center the content perfectly */
+    justify-content: center;
+    align-items: center;
+    
+    position: fixed; /* Pin it to the viewport */
+    top: 0;
+    left: 0;
+    width: 100vw; /* 100% of the viewport width */
+    height: 100vh; /* 100% of the viewport height */
+    
+    background-color: var(--fdg-color-bg);
 
-/* Landscape phones: more compact bars to reclaim vertical height. */
-@media (max-height: 480px) and (orientation: landscape) {
-  :root {
-    --fdg-toolbar-h: 38px;
+    z-index: 32767; 
+  }
+
+  /* Some styling to make the warning box look nice (optional) */
+  .fdg-blocker-content {
+    background: var(--fdg-color-surface);
+    padding: 30px;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px var(--fdg-color-shadow);
+    color: var(--fdg-color-text-muted);
+    text-align: center;
+    max-width: 90%;
+  }
+
+  .fdg-blocker-content h2 {
+    color: var(--fdg-color-text);
+    margin-top: 0;
+  }
+
+  #fdg-app {
+    display: none;
   }
 }

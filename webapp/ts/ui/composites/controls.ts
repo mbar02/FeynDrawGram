@@ -77,10 +77,23 @@ export function selectInput<V extends string>(
   return sel;
 }
 
-export function checkboxInput(value: boolean): HTMLInputElement {
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  cb.checked = value;
+export function checkboxInput<V extends string>(
+  label: V,
+  value: boolean,
+  onChange?: (inp: HTMLInputElement) => void
+): HTMLLabelElement {
+  const cb  = document.createElement("label");
+  const input = document.createElement("input");
+  const text  = document.createElement("span");
+  cb.className = "fdg-view-options__check-row";
+  input.type = "checkbox";
+  input.checked = value;
+  if(onChange) {
+    input.addEventListener("change", () => { onChange(input) });
+  }
+  text.textContent = label;
+  cb.appendChild(input);
+  cb.appendChild(text);
   return cb;
 }
 

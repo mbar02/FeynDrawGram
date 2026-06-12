@@ -117,6 +117,10 @@ async function main() {
   if (!existsSync(JS_ENTRY)) {
     throw new Error("dist: js/main.js not found — run `npm run build` first.");
   }
+  if (!existsSync(HTML_SRC)) {
+    // index.html is a build artifact generated from index.template.html.
+    throw new Error("dist: index.html not found — run `npm run codegen` first.");
+  }
 
   rmSync(DIST, { recursive: true, force: true });
   mkdirSync(DIST, { recursive: true });

@@ -279,7 +279,7 @@ pub struct Glyph {
 ///
 /// `position` is a percentage along the curve and may be < 0 or > 100 (the
 /// marker is then placed on the curve's extension). A curve marker lives and
-/// dies with its edge; it has no id or z-index of its own.
+/// dies with its edge; it has no id of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct CurveMarker {
@@ -295,7 +295,7 @@ pub struct CurveMarker {
 /* -----------------------------------------------------------------------------
  * A `Path` does NOT own its edges — it points at scene `Edge` objects by id.
  * The edges live on as independent scene objects (selectable, editable, with
- * their own id and z-index); the path just groups them visually so the
+ * their own id); the path just groups them visually so the
  * interior can be filled.
  *
  *   id        the scene id of an existing `Edge`.

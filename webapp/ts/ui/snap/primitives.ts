@@ -155,6 +155,11 @@ export class SegmentTarget implements SnapTarget1D {
       t,
     };
   }
+
+  /** A segment IS its polyline: just its two endpoints. */
+  polyline(): Point[] {
+    return [this.start, this.end];
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -325,6 +330,18 @@ export class ArcTarget implements SnapTarget1D {
   /** Radius of the arc's supporting circle. Useful for 5b. */
   radius(): number {
     return this.r;
+  }
+
+  /** Samples the arc as a polyline (for the generic intersection fallback). */
+  polyline(): Point[] {
+    if (this.r === 0) return [this.start, this.end];
+    const N = 32;
+    const pts: Point[] = [];
+    for (let i = 0; i <= N; i++) {
+      const a = this.aStart + (i / N) * this.aSpan;
+      pts.push({ x: this.cx + this.r * Math.cos(a), y: this.cy + this.r * Math.sin(a) });
+    }
+    return pts;
   }
 }
 
@@ -497,6 +514,14 @@ export class BezierTarget implements SnapTarget1D {
       y: (1 - t) * r0y + t * r1y,
     };
   }
+
+  /** Samples the cubic as a polyline (for the generic intersection fallback). */
+  polyline(): Point[] {
+    const N = 32;
+    const pts: Point[] = [];
+    for (let i = 0; i <= N; i++) pts.push(this.evalPoint(i / N));
+    return pts;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -524,7 +549,8 @@ export class EllipseTarget implements SnapTarget1D {
   readonly shape: Curve1DKind = "ellipse";
   readonly label?: string;
 
-  private readonly rot: number; // radians
+  /** Rotation of the ellipse, in radians (public: intersect.ts needs it). */
+  readonly rotationRad: number;
 
   constructor(
     readonly center: Point,
@@ -534,7 +560,7 @@ export class EllipseTarget implements SnapTarget1D {
     label?: string,
   ) {
     if (label !== undefined) this.label = label;
-    this.rot = (rotationDeg * Math.PI) / 180;
+    this.rotationRad = (rotationDeg * Math.PI) / 180;
   }
 
   closest(p: Point): ClosestResult {
@@ -548,16 +574,16 @@ export class EllipseTarget implements SnapTarget1D {
     // World → local (undo translation, then undo rotation).
     const dx = p.x - this.center.x;
     const dy = p.y - this.center.y;
-    const ic = Math.cos(-this.rot);
-    const is = Math.sin(-this.rot);
+    const ic = Math.cos(-this.rotationRad);
+    const is = Math.sin(-this.rotationRad);
     const lx = dx * ic - dy * is;
     const ly = dx * is + dy * ic;
 
     const local = closestOnAxisEllipse(this.rx, this.ry, lx, ly);
 
     // Local → world (re-apply rotation, then translation).
-    const c = Math.cos(this.rot);
-    const s = Math.sin(this.rot);
+    const c = Math.cos(this.rotationRad);
+    const s = Math.sin(this.rotationRad);
     const foot = {
       x: this.center.x + local.x * c - local.y * s,
       y: this.center.y + local.x * s + local.y * c,
@@ -567,6 +593,29 @@ export class EllipseTarget implements SnapTarget1D {
       foot,
       t: local.t,
     };
+  }
+
+  /**
+   * Samples the full (rotated) ellipse as a CLOSED polyline for the generic
+   * intersection fallback — the last point repeats the first so the closing
+   * segment is included.
+   */
+  polyline(): Point[] {
+    if (this.rx <= 0 || this.ry <= 0) return [this.center];
+    const N = 48;
+    const c = Math.cos(this.rotationRad);
+    const s = Math.sin(this.rotationRad);
+    const pts: Point[] = [];
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * 2 * Math.PI;
+      const lx = this.rx * Math.cos(a);
+      const ly = this.ry * Math.sin(a);
+      pts.push({
+        x: this.center.x + lx * c - ly * s,
+        y: this.center.y + lx * s + ly * c,
+      });
+    }
+    return pts;
   }
 }
 

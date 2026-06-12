@@ -29,7 +29,7 @@ use wasm_bindgen::prelude::*;
 use crate::events::{self, Subscribers};
 use crate::history::{
     self, backward_for_edge, backward_for_node, backward_for_path, backward_for_text, Command,
-    DroppedEdgeRef, GestureBuffer, ObjectChange, Patch,
+    DroppedEdgeRef, GestureBuffer, ObjectChange, Patch, Removal,
 };
 use crate::objects::{AlignX, AlignY, Edge, Node, PathObject, SceneObject, SceneObjects, Text};
 use crate::values::{
@@ -54,7 +54,7 @@ use crate::values::{
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct NodePatch {
-    pub z_index: Option<i32>,
+    pub visible: Option<bool>,
     /// Replaces the previous `shape` + `scale_x` + `scale_y` triple: shape
     /// now carries its own dimensions as variant fields.
     pub shape: Option<GlyphShape>,
@@ -68,7 +68,7 @@ pub struct NodePatch {
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct EdgePatch {
-    pub z_index: Option<i32>,
+    pub visible: Option<bool>,
     pub start: Option<Point>,
     pub end: Option<Point>,
     pub curvature: Option<Curvature>,
@@ -82,7 +82,7 @@ pub struct EdgePatch {
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TextPatch {
-    pub z_index: Option<i32>,
+    pub visible: Option<bool>,
     pub position: Option<Point>,
     pub align_x: Option<AlignX>,
     pub align_y: Option<AlignY>,
@@ -93,7 +93,7 @@ pub struct TextPatch {
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PathPatch {
-    pub z_index: Option<i32>,
+    pub visible: Option<bool>,
     pub edges: Option<Vec<EdgeRef>>,
     pub filling: Option<Filling>,
 }
@@ -116,8 +116,8 @@ macro_rules! apply_patch_fields {
 }
 
 fn apply_node_patch(node: &mut Node, patch: NodePatch) {
-    if let Some(v) = patch.z_index {
-        node.common.z_index = v;
+    if let Some(v) = patch.visible {
+        node.common.visible = v;
     }
     if let Some(v) = patch.shape {
         node.glyph.shape = v;
@@ -132,8 +132,8 @@ fn apply_node_patch(node: &mut Node, patch: NodePatch) {
 }
 
 fn apply_edge_patch(edge: &mut Edge, patch: EdgePatch) {
-    if let Some(v) = patch.z_index {
-        edge.common.z_index = v;
+    if let Some(v) = patch.visible {
+        edge.common.visible = v;
     }
     apply_patch_fields!(
         edge,
@@ -143,15 +143,15 @@ fn apply_edge_patch(edge: &mut Edge, patch: EdgePatch) {
 }
 
 fn apply_text_patch(text: &mut Text, patch: TextPatch) {
-    if let Some(v) = patch.z_index {
-        text.common.z_index = v;
+    if let Some(v) = patch.visible {
+        text.common.visible = v;
     }
     apply_patch_fields!(text, patch, [position, align_x, align_y, content]);
 }
 
 fn apply_path_patch(path: &mut PathObject, patch: PathPatch) {
-    if let Some(v) = patch.z_index {
-        path.common.z_index = v;
+    if let Some(v) = patch.visible {
+        path.common.visible = v;
     }
     apply_patch_fields!(path, patch, [edges, filling]);
 }
@@ -198,8 +198,8 @@ impl Scene {
         Scene::default()
     }
 
-    /// Returns all objects, in declaration order. The UI sorts/renders by
-    /// z-index itself.
+    /// Returns all objects in Vec order — which IS the draw/stacking order
+    /// (first = back, last = front); the renderer draws them as returned.
     ///
     /// Returns a `SceneObjects` newtype (a transparent wrapper around
     /// `Vec<SceneObject>`) so the whole array crosses the boundary as one
@@ -220,16 +220,30 @@ impl Scene {
         self.find(id).map(|i| self.objects[i].clone())
     }
 
-    /// Adds an object to the scene. The caller's id is preserved if present;
-    /// otherwise a fresh id is generated. Emits an `added` event and records a
-    /// `Created` command on the history (clears the redo stack).
+    /// Adds an object to the scene, on TOP of the stacking order. The caller's
+    /// id is preserved if present; otherwise a fresh id is generated. Emits an
+    /// `added` event and records a `Created` command on the history (clears
+    /// the redo stack).
     #[wasm_bindgen(js_name = addObject)]
     pub fn add_object(&mut self, object: SceneObject) -> String {
+        let index = self.objects.len();
+        self.add_object_at(object, index)
+    }
+
+    /// Like `addObject`, but inserts at Vec position `index` in the stacking
+    /// order (0 = bottom/back; clamped to the current length). This is how the
+    /// UI gives new objects their default layer in a SINGLE undo step — e.g. a
+    /// new edge goes to index 0 (under the nodes it connects) and a new
+    /// polyline goes just below its lowest outline edge, with no separate
+    /// reorder command.
+    #[wasm_bindgen(js_name = addObjectAt)]
+    pub fn add_object_at(&mut self, object: SceneObject, index: usize) -> String {
         let mut object = object;
         let id = self.ensure_id(&mut object);
         let snapshot = object.clone();
-        self.do_add_silent(object);
-        self.record(Command::Created { snapshot });
+        let index = index.min(self.objects.len());
+        self.do_add_silent(object, index);
+        self.record(Command::Created { snapshot, index });
         id
     }
 
@@ -241,14 +255,72 @@ impl Scene {
     #[wasm_bindgen(js_name = removeObject)]
     pub fn remove_object(&mut self, id: &str) -> bool {
         match self.do_remove_silent(id) {
-            Some((snapshot, path_refs_dropped)) => {
+            Some((snapshot, index, path_refs_dropped)) => {
                 self.record(Command::Removed {
                     snapshot,
+                    index,
                     path_refs_dropped,
                 });
                 true
             }
             None => false,
+        }
+    }
+
+    /// Removes several objects in ONE undoable action (e.g. "delete the
+    /// selection"). Unknown ids are skipped. Records a single `RemovedMany`
+    /// command so one undo restores them all; no command is recorded if nothing
+    /// was actually removed.
+    #[wasm_bindgen(js_name = removeObjects)]
+    pub fn remove_objects(&mut self, ids: Vec<String>) {
+        let mut removals = Vec::new();
+        for id in &ids {
+            if let Some((snapshot, index, path_refs_dropped)) = self.do_remove_silent(id) {
+                removals.push(Removal {
+                    snapshot,
+                    index,
+                    path_refs_dropped,
+                });
+            }
+        }
+        if !removals.is_empty() {
+            self.record(Command::RemovedMany { removals });
+        }
+    }
+
+    /// Empties the document (File ▸ New): removes every object (and the
+    /// selection with them) and WIPES the undo/redo history — a new document
+    /// starts fresh, so "New" itself is not undoable. Emits a `removed` event
+    /// per object so the canvas and panels repaint/reset.
+    #[wasm_bindgen(js_name = clear)]
+    pub fn clear(&mut self) {
+        let ids: Vec<String> = self.objects.iter().map(|o| o.id().to_string()).collect();
+        for id in &ids {
+            let _ = self.do_remove_silent(id);
+        }
+        self.history.clear();
+        self.redo_stack.clear();
+        self.gesture = None;
+    }
+
+    /// Replaces the whole document with `objects` (File ▸ Open): clears the
+    /// scene, then adds each object in order (Vec order = stacking order, as
+    /// saved). Ids are preserved when present. The loaded state is the new
+    /// baseline: undo/redo history starts EMPTY.
+    #[wasm_bindgen(js_name = loadObjects)]
+    pub fn load_objects(&mut self, objects: SceneObjects) {
+        self.clear();
+        for mut object in objects.0 {
+            let id = self.ensure_id(&mut object);
+            // Keep the id generator ahead of any loaded "kind#N" id, so an
+            // object created later in the session can't mint a duplicate.
+            if let Some(pos) = id.rfind('#') {
+                if let Ok(n) = id[pos + 1..].parse::<u64>() {
+                    self.next_id = self.next_id.max(n + 1);
+                }
+            }
+            let index = self.objects.len();
+            self.do_add_silent(object, index);
         }
     }
 
@@ -309,6 +381,45 @@ impl Scene {
             }
         };
         self.update_internal(id, Patch::Path(patch), Patch::Path(backward))
+    }
+
+    /// Shows/hides an object (the Layers panel eye toggle), whatever its kind.
+    /// Routed through the same patch pipeline as every other update, so it is
+    /// UNDOABLE, no-op-safe, and emits the usual `updated` event (renderer and
+    /// snap store react on their own).
+    #[wasm_bindgen(js_name = setVisible)]
+    pub fn set_visible(&mut self, id: &str, visible: bool) -> Result<(), JsValue> {
+        let (forward, backward) = {
+            let obj = self.find_or_err(id)?;
+            let was = match obj {
+                SceneObject::Node(o) => o.common.visible,
+                SceneObject::Edge(o) => o.common.visible,
+                SceneObject::Text(o) => o.common.visible,
+                SceneObject::Path(o) => o.common.visible,
+            };
+            let pair = |f: Option<bool>, b: Option<bool>| -> (Patch, Patch) {
+                match obj {
+                    SceneObject::Node(_) => (
+                        Patch::Node(NodePatch { visible: f, ..Default::default() }),
+                        Patch::Node(NodePatch { visible: b, ..Default::default() }),
+                    ),
+                    SceneObject::Edge(_) => (
+                        Patch::Edge(EdgePatch { visible: f, ..Default::default() }),
+                        Patch::Edge(EdgePatch { visible: b, ..Default::default() }),
+                    ),
+                    SceneObject::Text(_) => (
+                        Patch::Text(TextPatch { visible: f, ..Default::default() }),
+                        Patch::Text(TextPatch { visible: b, ..Default::default() }),
+                    ),
+                    SceneObject::Path(_) => (
+                        Patch::Path(PathPatch { visible: f, ..Default::default() }),
+                        Patch::Path(PathPatch { visible: b, ..Default::default() }),
+                    ),
+                }
+            };
+            pair(Some(visible), Some(was))
+        };
+        self.update_internal(id, forward, backward)
     }
 
     /* --- gesture grouping --------------------------------------------------- */
@@ -464,9 +575,12 @@ impl Scene {
      * the history/redo stacks. The public methods record the appropriate
      * Command after calling these; undo/redo call them without recording. */
 
-    fn do_add_silent(&mut self, object: SceneObject) {
+    /// Inserts at Vec position `index` (clamped to [0, len]) — the stacking
+    /// slot: 0 = bottom/back, len = top/front.
+    fn do_add_silent(&mut self, object: SceneObject, index: usize) {
         let id = object.id().to_string();
-        self.objects.push(object);
+        let index = index.min(self.objects.len());
+        self.objects.insert(index, object);
         self.subscribers.notify(events::added(&id));
     }
 
@@ -490,12 +604,16 @@ impl Scene {
         }
     }
 
-    /// Removes an object. If the object is an Edge, also strips every EdgeRef
-    /// with that id from every Path in the scene, emits `updated` for each
-    /// affected path, and returns the list of stripped (path_id, index,
-    /// edge_ref) tuples — so undo can put them back. For non-edges, that
-    /// list is always empty.
-    fn do_remove_silent(&mut self, id: &str) -> Option<(SceneObject, Vec<DroppedEdgeRef>)> {
+    /// Removes an object, returning it together with its Vec position (the
+    /// stacking slot, so undo can re-insert it exactly where it was). If the
+    /// object is an Edge, also strips every EdgeRef with that id from every
+    /// Path in the scene, emits `updated` for each affected path, and returns
+    /// the list of stripped (path_id, index, edge_ref) tuples — so undo can
+    /// put them back. For non-edges, that list is always empty.
+    fn do_remove_silent(
+        &mut self,
+        id: &str,
+    ) -> Option<(SceneObject, usize, Vec<DroppedEdgeRef>)> {
         let pos = self.find(id)?;
         let removed = self.objects.remove(pos);
         self.selection.retain(|s| s != id);
@@ -507,7 +625,7 @@ impl Scene {
         };
 
         self.subscribers.notify(events::removed(id));
-        Some((removed, path_refs_dropped))
+        Some((removed, pos, path_refs_dropped))
     }
 
     /// Walks every Path and removes any EdgeRef pointing at `edge_id`,
@@ -648,11 +766,18 @@ impl Scene {
     /// scene was edited in between.
     fn apply_forward_silent(&mut self, command: &Command) {
         match command {
-            Command::Created { snapshot } => {
-                self.do_add_silent(snapshot.clone());
+            Command::Created { snapshot, index } => {
+                self.do_add_silent(snapshot.clone(), *index);
             }
             Command::Removed { snapshot, .. } => {
                 let _ = self.do_remove_silent(snapshot.id());
+            }
+            Command::RemovedMany { removals } => {
+                // Redo: remove again, forward order (strips are recomputed live
+                // by do_remove_silent, matching single-Removed redo).
+                for r in removals {
+                    let _ = self.do_remove_silent(r.snapshot.id());
+                }
             }
             Command::Updated { changes } => {
                 for change in changes {
@@ -670,15 +795,26 @@ impl Scene {
     /// dropped EdgeRef into its original path at the recorded position.
     fn apply_inverse_silent(&mut self, command: &Command) {
         match command {
-            Command::Created { snapshot } => {
+            Command::Created { snapshot, .. } => {
                 let _ = self.do_remove_silent(snapshot.id());
             }
             Command::Removed {
                 snapshot,
+                index,
                 path_refs_dropped,
             } => {
-                self.do_add_silent(snapshot.clone());
+                self.do_add_silent(snapshot.clone(), *index);
                 self.restore_dropped_refs(path_refs_dropped);
+            }
+            Command::RemovedMany { removals } => {
+                // Undo: re-add in REVERSE removal order, each at its recorded
+                // Vec index — that exactly inverts the removal sequence, so
+                // both the stacking positions AND the dropped-EdgeRef indices
+                // (captured against the progressively-shrinking state) line up.
+                for r in removals.iter().rev() {
+                    self.do_add_silent(r.snapshot.clone(), r.index);
+                    self.restore_dropped_refs(&r.path_refs_dropped);
+                }
             }
             Command::Updated { changes } => {
                 for change in changes {
@@ -761,33 +897,51 @@ impl Scene {
         self.add_object(SceneObject::Edge(edge))
     }
 
-    /// Returns the polyline (in scene coordinates) the renderer should draw
-    /// for an edge with the given geometry and line-type. The base curve
-    /// (straight / arc / bezier) is sampled uniformly by arc-length and
-    /// modulated by the line-type (wavy / springy). The renderer issues an
-    /// SVG `<path>` with `M` followed by `L` commands from these points.
+    /// Samples the DECORATED curve the renderer draws for an edge: the base
+    /// curve (straight / arc / bezier) modulated by the line type (wavy /
+    /// springy), endpoint-corrected so it starts/ends exactly on the edge's
+    /// endpoints, returned as points + per-point unit tangents. The renderer
+    /// stitches the points with tangent-aware quadratic Beziers for a smooth
+    /// line without oversampling. `offset` shifts the strand along the base
+    /// normal (the two strands of a `Multiplicity::Double` line use
+    /// `+spacing/2` / `-spacing/2`; `0.0` is the centered curve).
     ///
-    /// Exposed as a stateless function on Scene because (a) we already
-    /// expose all of edge geometry via the type system and (b) it keeps
-    /// the call shape symmetric with the other Scene methods, even if no
-    /// scene state is read here. Future iterations may cache per-edge
-    /// polylines inside the Scene to avoid re-sampling on every paint.
-    #[wasm_bindgen(js_name = sampleEdgePolyline)]
-    pub fn sample_edge_polyline(
+    /// Stateless on Scene (no scene state read) to keep the call shape
+    /// symmetric with the other methods.
+    #[wasm_bindgen(js_name = sampleEdgePath)]
+    pub fn sample_edge_path(
         &self,
         start: Point,
         end: Point,
         curvature: Curvature,
         line_type: LineType,
+        offset: f64,
+    ) -> crate::geometry::EdgePath {
+        crate::geometry::sample_edge_path(start, end, curvature, line_type, offset)
+    }
+
+    /// Samples the corrected BASELINE — the curve the decoration wraps around,
+    /// with the same endpoint correction as `sampleEdgePath` but WITHOUT the
+    /// wavy/springy displacement. Used to place on-curve markers and snap
+    /// targets, and to draw the strands of a straight double line. `offset`
+    /// shifts it along the base normal.
+    #[wasm_bindgen(js_name = sampleEdgeBaseline)]
+    pub fn sample_edge_baseline(
+        &self,
+        start: Point,
+        end: Point,
+        curvature: Curvature,
+        line_type: LineType,
+        offset: f64,
     ) -> crate::geometry::EdgePolyline {
-        crate::geometry::sample_edge_polyline(start, end, curvature, line_type)
+        crate::geometry::sample_edge_baseline(start, end, curvature, line_type, offset)
     }
 }
 
 fn empty_common() -> crate::objects::Common {
     crate::objects::Common {
         id: String::new(),
-        z_index: 0,
+        visible: true,
     }
 }
 
