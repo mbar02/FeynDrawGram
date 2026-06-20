@@ -299,7 +299,7 @@ pub fn backward_for_edge(obj: &crate::objects::Edge, forward: &EdgePatch) -> Edg
         back,
         obj,
         forward,
-        [start, end, curvature, stroke, line_type, multiplicity, markers]
+        [start, end, curvature, angle, stroke, line_type, multiplicity, markers]
     );
     back
 }

@@ -43,11 +43,11 @@ toolbar:
   - id: edge
     label: Edge
     shortcut: "L"
-    icon: line
+    icon: edge
   - id: path
     label: Path
     shortcut: "F"
-    icon: path
+    icon: polyline
 
   - separator: true
 

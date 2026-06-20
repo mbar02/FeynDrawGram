@@ -14,29 +14,30 @@
 
 import type { GlyphShape } from "../../generated/wasm/engine.js";
 import type { CompositeEditor } from "./types.js";
+import { iconSelect } from "./icon-select.js";
 import {
   compositeContainer,
   compositeRow,
   numberInput,
   readNumber,
-  selectInput,
 } from "./controls.js";
 
 /** Tag of the GlyphShape union; the `kind` discriminant string. */
 type Kind = GlyphShape["kind"];
 
 /** Variants that carry `width` / `height` (all except ellipse). */
-const WH_KINDS = ["box", "cross", "otimes", "ocross", "boxcross", "arrow"] as const;
+const WH_KINDS = ["box", "cross", "otimes", "ocross", "odot", "boxcross", "arrow"] as const;
 type WhKind = (typeof WH_KINDS)[number];
 
-const KIND_OPTIONS: ReadonlyArray<{ value: Kind; label: string }> = [
-  { value: "ellipse", label: "Ellipse" },
-  { value: "box", label: "Box" },
-  { value: "cross", label: "Cross" },
-  { value: "otimes", label: "Circle ×" },
-  { value: "ocross", label: "Circle +" },
-  { value: "boxcross", label: "Box ×" },
-  { value: "arrow", label: "Arrow" },
+const KIND_OPTIONS: ReadonlyArray<{ value: Kind; label: string; icon: string }> = [
+  { value: "ellipse", label: "Ellipse", icon: "node-small-dot" },
+  { value: "box", label: "Box", icon: "node-box" },
+  { value: "cross", label: "Cross", icon: "node-cross" },
+  { value: "otimes", label: "Circle ×", icon: "node-otimes" },
+  { value: "ocross", label: "Circle +", icon: "node-oplus" },
+  { value: "odot", label: "Circle dot", icon: "node-odot" },
+  { value: "boxcross", label: "Box ×", icon: "node-box-x" },
+  { value: "arrow", label: "Arrow", icon: "node-arrow" },
 ];
 
 /**
@@ -77,13 +78,12 @@ export function createGlyphShapeEditor(
   const rebuild = (): void => {
     root.replaceChildren();
 
-    const kindSel = selectInput<Kind>(KIND_OPTIONS, current.kind);
-    kindSel.addEventListener("change", () => {
-      current = defaultFor(kindSel.value as Kind, current);
+    const kindSel = iconSelect<Kind>(KIND_OPTIONS, current.kind, (v) => {
+      current = defaultFor(v, current);
       rebuild();
       emit();
     });
-    root.appendChild(compositeRow("Kind", kindSel));
+    root.appendChild(compositeRow("Kind", kindSel.element));
 
     if (current.kind === "ellipse") {
       const rx = numberInput(current.rx, { min: 0, step: 0.5 });

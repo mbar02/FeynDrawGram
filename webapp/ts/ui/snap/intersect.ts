@@ -78,16 +78,19 @@ export function intersectAll(a: SnapTarget1D, b: SnapTarget1D): Point[] {
   if (a.shape === "arc" && b.shape === "bezier") {
     return arcBezier(a as ArcTarget, b as BezierTarget);
   }
+  if (a.shape === "bezier" && b.shape === "bezier") {
+    return bezierBezier(a as BezierTarget, b as BezierTarget);
+  }
   if (a.shape === "line" && b.shape === "ellipse") {
     return lineEllipse(a as LineTarget, b as EllipseTarget);
   }
 
-  // No closed-form pair matched — this covers FINITE curves × ellipse and
-  // bezier×bezier. GENERIC fallback: if both targets can sample themselves as
-  // a polyline (i.e. both are FINITE curves), intersect the two polylines.
-  // This is what makes the system extensible — a new finite 1-D target type
-  // gets intersections with everything "for free" just by implementing
-  // `polyline()`, with no bespoke pair routine added here.
+  // No closed-form / dedicated pair matched — this covers the FINITE curves ×
+  // ellipse pairs (segment/arc/bezier × ellipse). GENERIC fallback: if both
+  // targets can sample themselves as a polyline (i.e. both are FINITE curves),
+  // intersect the two polylines. This is what makes the system extensible — a
+  // new finite 1-D target type gets intersections with everything "for free"
+  // just by implementing `polyline()`, with no bespoke pair routine added here.
   if (a.polyline && b.polyline) {
     return polylineIntersections(a.polyline(), b.polyline());
   }
@@ -424,6 +427,134 @@ function arcBezier(arc: ArcTarget, b: BezierTarget): Point[] {
     const ey = p.y - cy;
     return ex * ex + ey * ey - r * r;
   }).filter((p) => angleInArc(p, arc));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bezier × Bezier (recursive de Casteljau subdivision)                        */
+/* -----------------------------------------------------------------------------
+ * Two cubics have no cheap implicit form (implicitizing a cubic gives a
+ * degree-9 polynomial), so the scalar `bezierZeros` trick used for line/arc ×
+ * bezier doesn't apply, and the old generic polyline fallback only saw a coarse
+ * 32-sample approximation (missed crossings in tight turns, low precision).
+ * Instead we use the classic subdivision: a cubic lies inside the bbox of its
+ * control polygon, so when two sub-curves' boxes are disjoint there is no
+ * crossing between them (prune); otherwise split the larger curve at its
+ * midpoint (de Casteljau) and recurse. When both boxes are below tolerance the
+ * shared center is a crossing. Finds ALL crossings (≤ 3·3 = 9) to `TOL`;
+ * near-duplicates from adjacent sub-intervals are merged, and an overlapping
+ * (coincident) pair — which floods past 9 crossings — collapses to [] to match
+ * the rest of this module ("an overlap has no isolated crossing").
+ * -------------------------------------------------------------------------- */
+
+type Cubic = readonly [Point, Point, Point, Point];
+
+/** de Casteljau split of a cubic at t → [left, right] sub-cubics. */
+function splitCubic(c: Cubic, t: number): [Cubic, Cubic] {
+  const lerp = (p: Point, q: Point): Point => ({
+    x: p.x + (q.x - p.x) * t,
+    y: p.y + (q.y - p.y) * t,
+  });
+  const ab = lerp(c[0], c[1]);
+  const bc = lerp(c[1], c[2]);
+  const cd = lerp(c[2], c[3]);
+  const abc = lerp(ab, bc);
+  const bcd = lerp(bc, cd);
+  const abcd = lerp(abc, bcd);
+  return [
+    [c[0], ab, abc, abcd],
+    [abcd, bcd, cd, c[3]],
+  ];
+}
+
+/** Axis-aligned bbox of a cubic's control polygon (which bounds the curve). */
+function cubicBox(c: Cubic): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = c[0].x;
+  let maxX = c[0].x;
+  let minY = c[0].y;
+  let maxY = c[0].y;
+  for (let i = 1; i < 4; i++) {
+    const p = c[i]!;
+    if (p.x < minX) minX = p.x;
+    else if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    else if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function bezierBezier(a: BezierTarget, b: BezierTarget): Point[] {
+  // Coincident curves overlap on a non-zero measure → no isolated crossing
+  // (module contract). The subdivision can't tell "shared endpoint between two
+  // halves of the SAME curve" from a real crossing, so guard the exact case up
+  // front: identical control polygons, in either orientation (a curve and its
+  // reverse are the same geometry). Partial overlaps stay covered by the
+  // flood guard at the end.
+  const samePt = (p: Point, q: Point): boolean =>
+    Math.abs(p.x - q.x) < EPS && Math.abs(p.y - q.y) < EPS;
+  if (
+    (samePt(a.p0, b.p0) && samePt(a.p1, b.p1) && samePt(a.p2, b.p2) && samePt(a.p3, b.p3)) ||
+    (samePt(a.p0, b.p3) && samePt(a.p1, b.p2) && samePt(a.p2, b.p1) && samePt(a.p3, b.p0))
+  ) {
+    return [];
+  }
+
+  const TOL = 1e-3; // accept a crossing once both control boxes are this small
+  const MERGE = 1e-2; // collapse crossings closer than this (same crossing)
+  const MAX_DEPTH = 50;
+  const MAX_HITS = 40; // overlap guard, far past the 9-crossing maximum
+  const out: Point[] = [];
+
+  const recurse = (ca: Cubic, cb: Cubic, depth: number): void => {
+    if (out.length > MAX_HITS) return;
+    const ba = cubicBox(ca);
+    const bb = cubicBox(cb);
+    // Control-hull boxes disjoint → no crossing in this sub-pair.
+    if (
+      ba.maxX < bb.minX - EPS ||
+      bb.maxX < ba.minX - EPS ||
+      ba.maxY < bb.minY - EPS ||
+      bb.maxY < ba.minY - EPS
+    ) {
+      return;
+    }
+    const sizeA = Math.max(ba.maxX - ba.minX, ba.maxY - ba.minY);
+    const sizeB = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY);
+    if ((sizeA < TOL && sizeB < TOL) || depth >= MAX_DEPTH) {
+      out.push({
+        x: (ba.minX + ba.maxX + bb.minX + bb.maxX) / 4,
+        y: (ba.minY + ba.maxY + bb.minY + bb.maxY) / 4,
+      });
+      return;
+    }
+    // Split the LARGER curve; the bbox cull discards the non-crossing halves.
+    if (sizeA >= sizeB) {
+      const [a1, a2] = splitCubic(ca, 0.5);
+      recurse(a1, cb, depth + 1);
+      recurse(a2, cb, depth + 1);
+    } else {
+      const [b1, b2] = splitCubic(cb, 0.5);
+      recurse(ca, b1, depth + 1);
+      recurse(ca, b2, depth + 1);
+    }
+  };
+
+  recurse([a.p0, a.p1, a.p2, a.p3], [b.p0, b.p1, b.p2, b.p3], 0);
+
+  const merged = dedupeNearby(out, MERGE);
+  // A coincident/overlapping pair floods past the 9-crossing maximum → treat as
+  // an overlap (no isolated crossing), consistent with the other routines.
+  return merged.length > 9 ? [] : merged;
+}
+
+/** Keeps points more than `dist` from every already-kept point. */
+function dedupeNearby(pts: Point[], dist: number): Point[] {
+  const kept: Point[] = [];
+  for (const p of pts) {
+    if (!kept.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < dist)) {
+      kept.push(p);
+    }
+  }
+  return kept;
 }
 
 /* -------------------------------------------------------------------------- */

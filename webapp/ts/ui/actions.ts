@@ -13,7 +13,9 @@ import type { ActionKey } from "../core/menus.js";
 import type { ThemeController } from "./theme.js";
 import type { ThemeMode } from "../types.js";
 import type { Scene, SceneObject } from "../generated/wasm/engine.js";
+import { APP_VERSION } from "../core/version.js";
 import { openModal, showMessage, showError } from "./dialog.js";
+import { convertV1, looksLikeV1 } from "./import-v1.js";
 import {
   diagramHasPatternFills,
   exportJson,
@@ -226,7 +228,21 @@ async function runOpen(deps: ActionDeps): Promise<void> {
   if (file === null) return;
   try {
     const doc: unknown = JSON.parse(await file.text());
-    deps.scene.loadObjects(projectObjects(doc));
+    const project = interpretProject(doc);
+    if (project.futureVersion !== null) {
+      // Newer-format file: warn, then best-effort load with the current
+      // conventions (owner spec). Unknown fields are ignored by the WASM
+      // deserializer; whatever they encoded may be lost on the next save.
+      await showMessage(
+        "Newer file version",
+        `This file was saved by FeynDrawGram ${project.futureVersion}, which is ` +
+          `newer than this app (version ${APP_VERSION}). It will be loaded ` +
+          `using version-${APP_VERSION} conventions: unknown fields are ` +
+          `ignored, and anything they encoded may be missing or lost when ` +
+          `you save.`,
+      );
+    }
+    deps.scene.loadObjects(project.objects);
     deps.view.resetView();
   } catch (err) {
     void showError(
@@ -236,24 +252,43 @@ async function runOpen(deps: ActionDeps): Promise<void> {
   }
 }
 
+/** A parsed project: the objects to load, plus the file's version when it is
+ *  NEWER than this app (null otherwise — nothing to warn about). */
+interface InterpretedProject {
+  objects: SceneObject[];
+  futureVersion: number | null;
+}
+
 /**
- * Validates the parsed JSON as a `{ format: "feyndrawgram", version, objects }`
- * project document and returns its object list (typed for `loadObjects`; the
- * WASM boundary re-validates each object's actual shape on deserialization).
- * Throws with a readable message otherwise.
+ * Version dispatcher for File ▸ Open (the version is MAJOR.MINOR as a float —
+ * see core/version.ts):
+ *   - a document with no `format` tag but the v1 arrays → the legacy 1.0
+ *     format (a missing version means 1.0) → `convertV1`;
+ *   - `format: "feyndrawgram"` → the native format; a `version` greater than
+ *     APP_VERSION is reported back so the caller can warn before the
+ *     best-effort load (unknown fields are ignored by the WASM boundary).
+ * Throws with a readable message for anything else; the per-object shape is
+ * re-validated by the WASM deserializer on `loadObjects`.
  */
-function projectObjects(doc: unknown): SceneObject[] {
+function interpretProject(doc: unknown): InterpretedProject {
+  if (looksLikeV1(doc)) {
+    return { objects: convertV1(doc), futureVersion: null };
+  }
   if (typeof doc !== "object" || doc === null) {
     throw new Error("not a JSON object");
   }
-  const d = doc as { format?: unknown; objects?: unknown };
+  const d = doc as { format?: unknown; version?: unknown; objects?: unknown };
   if (d.format !== "feyndrawgram") {
-    throw new Error('missing format: "feyndrawgram"');
+    throw new Error('missing format: "feyndrawgram" (and not a 1.0 document)');
   }
   if (!Array.isArray(d.objects)) {
     throw new Error("missing objects array");
   }
-  return d.objects as SceneObject[];
+  const version = typeof d.version === "number" ? d.version : APP_VERSION;
+  return {
+    objects: d.objects as SceneObject[],
+    futureVersion: version > APP_VERSION ? version : null,
+  };
 }
 
 /** Opens the browser file picker; resolves with the chosen file or null. */

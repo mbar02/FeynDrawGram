@@ -12,36 +12,37 @@
 import type { LineType } from "../../generated/wasm/engine.js";
 import type { CompositeEditor } from "./types.js";
 import {
+  DEFAULT_LINE_TYPE,
+  DEFAULT_SPRINGY,
+  DEFAULT_WAVY,
+} from "../../core/defaults.js";
+import { iconSelect } from "./icon-select.js";
+import {
   compositeContainer,
   compositeRow,
   numberInput,
   readNumber,
-  selectInput,
 } from "./controls.js";
 
 type Kind = LineType["kind"];
 
+/** Kind options with the matching preset icon (shown in the dropdown). */
+const KIND_OPTIONS: ReadonlyArray<{ value: Kind; label: string; icon: string }> = [
+  { value: "straight", label: "Straight", icon: "line-simple" },
+  { value: "wavy", label: "Wavy", icon: "line-photon" },
+  { value: "springy", label: "Springy", icon: "line-gluon" },
+];
+
+/** The neutral look for a kind (shared defaults), as a fresh copy so the
+ *  editor never mutates the shared constant when the user tweaks a field. */
 function defaultFor(kind: Kind): LineType {
   switch (kind) {
     case "straight":
-      return { kind: "straight" };
+      return { ...DEFAULT_LINE_TYPE };
     case "wavy":
-      return {
-        kind: "wavy",
-        amplitude: 8,
-        phaseStart: 0,
-        phaseEnd: 0,
-        wavelength: 20,
-      };
+      return { ...DEFAULT_WAVY };
     case "springy":
-      return {
-        kind: "springy",
-        amplitudeX: 10,
-        amplitudeY: 10,
-        phaseStart: 0,
-        phaseEnd: 0,
-        wavelength: 16,
-      };
+      return { ...DEFAULT_SPRINGY };
   }
 }
 
@@ -59,20 +60,12 @@ export function createLineTypeEditor(
   const rebuild = (): void => {
     root.replaceChildren();
 
-    const kindSel = selectInput<Kind>(
-      [
-        { value: "straight", label: "Straight" },
-        { value: "wavy", label: "Wavy" },
-        { value: "springy", label: "Springy" },
-      ],
-      current.kind,
-    );
-    kindSel.addEventListener("change", () => {
-      current = defaultFor(kindSel.value as Kind);
+    const kindSel = iconSelect<Kind>(KIND_OPTIONS, current.kind, (v) => {
+      current = defaultFor(v);
       rebuild();
       emit();
     });
-    root.appendChild(compositeRow("Kind", kindSel));
+    root.appendChild(compositeRow("Kind", kindSel.element));
 
     if (current.kind === "straight") return;
 

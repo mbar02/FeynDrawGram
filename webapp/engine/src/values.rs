@@ -154,6 +154,10 @@ pub enum GlyphShape {
     /// Vertical + horizontal strokes inside an invisible bounding rectangle
     /// of size `width × height`. (Visually the "+ inscribed in a circle".)
     Ocross { width: f64, height: f64 },
+    /// A circle with a solid dot at its center (⊙). Same width/height config as
+    /// Otimes/Ocross; the renderer fills the center dot with the stroke color so
+    /// it reads as a clear dot regardless of the glyph fill.
+    Odot { width: f64, height: f64 },
     /// Two diagonals only — no surrounding circle/box, just the X.
     Cross { width: f64, height: f64 },
     /// Filled / outlined rectangle of size `width × height`.
@@ -231,7 +235,8 @@ pub struct Tangent {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Curvature {
     /// Circular arc. `sagitta` is the signed perpendicular distance from the
-    /// chord's midpoint to the arc; 0 means a straight segment.
+    /// chord's midpoint to the arc; 0 means a straight segment. The full-circle
+    /// (loop) orientation lives on `Edge::angle`, not here.
     Arc { sagitta: f64 },
     /// Cubic Bezier driven by the tangents at the two endpoints.
     #[serde(rename_all = "camelCase")]
@@ -288,6 +293,15 @@ pub struct CurveMarker {
     pub position: f64,
     pub orient_to_tangent: bool,
     pub angle_offset: f64,
+    /// Offset of the glyph from its on-curve anchor point. When
+    /// `orient_to_tangent` is true the shift axes rotate WITH the curve tangent
+    /// (x along the tangent, y along the normal); otherwise they are the
+    /// standard scene axes. `#[serde(default)]` keeps pre-shift files loading
+    /// (a missing value deserializes to 0.0).
+    #[serde(default)]
+    pub shift_x: f64,
+    #[serde(default)]
+    pub shift_y: f64,
 }
 
 /* -------------------------------------------------------------------------- */

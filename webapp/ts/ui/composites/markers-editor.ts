@@ -17,12 +17,9 @@
  * The whole list is emitted on every change.
  * ========================================================================== */
 
-import type {
-  CurveMarker,
-  Filling,
-  Stroke,
-} from "../../generated/wasm/engine.js";
+import type { CurveMarker } from "../../generated/wasm/engine.js";
 import type { CompositeEditor } from "./types.js";
+import { DEFAULT_FILLING, DEFAULT_STROKE } from "../../core/defaults.js";
 import { createFillingEditor } from "./filling-editor.js";
 import { createStrokeEditor } from "./stroke-editor.js";
 import { createGlyphShapeEditor } from "./glyph-shape-editor.js";
@@ -34,25 +31,17 @@ import {
   readNumber,
 } from "./controls.js";
 
-const DEFAULT_STROKE: Stroke = {
-  kind: "line",
-  width: 2,
-  style: { kind: "solid" },
-  color: { r: 34, g: 34, b: 34, a: 1 },
-  cap: "round",
-};
-
-const DEFAULT_FILLING: Filling = { kind: "none" };
-
 function defaultMarker(): CurveMarker {
   return {
     // Smaller default than a node (markers are typically 6-ish in legacy code).
     shape: { kind: "ellipse", rx: 6, ry: 6 },
-    stroke: DEFAULT_STROKE,
-    filling: DEFAULT_FILLING,
+    stroke: { ...DEFAULT_STROKE },
+    filling: { ...DEFAULT_FILLING },
     position: 50,
     orientToTangent: true,
     angleOffset: 0,
+    shiftX: 0,
+    shiftY: 0,
   };
 }
 
@@ -62,6 +51,11 @@ export function createMarkersEditor(
   const root = compositeContainer();
   let current: CurveMarker[] = initial.map((m) => ({ ...m }));
   let listener: ((v: ReadonlyArray<CurveMarker>) => void) | null = null;
+
+  // Which marker rows are collapsed (body hidden, header only). Keyed by the
+  // marker OBJECT so the state follows it across add/remove/reorder rebuilds
+  // (which preserve the references) and resets on setValue (a new selection).
+  const collapsed = new WeakSet<CurveMarker>();
 
   const emit = (): void => {
     if (listener) listener(current);
@@ -90,11 +84,21 @@ export function createMarkersEditor(
     const entry = document.createElement("div");
     entry.className = "fdg-composite__entry";
 
-    // Header: index + reorder + remove
+    const isCollapsed = collapsed.has(marker);
+
+    // Header: index + reorder + remove. Clicking the title collapses/expands the
+    // marker's body, so an edge with several markers stays manageable.
     const header = document.createElement("div");
     header.className = "fdg-composite__entry-header";
     const title = document.createElement("span");
-    title.textContent = `Marker ${idx + 1}`;
+    title.className = "fdg-composite__entry-title";
+    title.textContent = `${isCollapsed ? "▸" : "▾"} Marker ${idx + 1}`;
+    title.style.cursor = "pointer";
+    title.addEventListener("click", () => {
+      if (isCollapsed) collapsed.delete(marker);
+      else collapsed.add(marker);
+      rebuild();
+    });
     const up = button("↑", () => {
       if (idx === 0) return;
       [current[idx - 1], current[idx]] = [current[idx], current[idx - 1]];
@@ -114,6 +118,9 @@ export function createMarkersEditor(
     });
     header.append(title, up, down, rm);
     entry.appendChild(header);
+
+    // Collapsed: header only, body hidden.
+    if (isCollapsed) return entry;
 
     // Shape (tagged-union editor, per-variant dimensions)
     const shapeEd = createGlyphShapeEditor(marker.shape);
@@ -163,6 +170,23 @@ export function createMarkersEditor(
       emit();
     });
     entry.appendChild(compositeRow("Angle offset", off));
+
+    // Shift from the on-curve anchor. With "Orient to tangent" ON the axes
+    // rotate with the curve (X along the tangent, Y along the normal); OFF, they
+    // are the standard scene axes. (See renderInlineMarker in svg-renderer.ts.)
+    const shx = numberInput(marker.shiftX ?? 0, { step: 0.5 });
+    shx.addEventListener("change", () => {
+      current[idx] = { ...current[idx]!, shiftX: readNumber(shx, current[idx]!.shiftX ?? 0) };
+      emit();
+    });
+    entry.appendChild(compositeRow("Shift X", shx));
+
+    const shy = numberInput(marker.shiftY ?? 0, { step: 0.5 });
+    shy.addEventListener("change", () => {
+      current[idx] = { ...current[idx]!, shiftY: readNumber(shy, current[idx]!.shiftY ?? 0) };
+      emit();
+    });
+    entry.appendChild(compositeRow("Shift Y", shy));
 
     return entry;
   };

@@ -60,6 +60,18 @@ function snapTo45(deg: number): number {
   return Math.round(deg / 45) * 45;
 }
 
+/** Loop rotation (deg) that points the loop's center toward `cursor` from its
+ *  anchor — the convention `center = anchor + r*(sin a, -cos a)`, so
+ *  `a = atan2(dx, -dy)`. Snaps to 45° when `snap`. */
+function loopAngleToCursor(
+  anchor: { x: number; y: number },
+  cursor: { x: number; y: number },
+  snap: boolean,
+): number {
+  const deg = Math.atan2(cursor.x - anchor.x, -(cursor.y - anchor.y)) * RAD_TO_DEG;
+  return snap ? snapTo45(deg) : deg;
+}
+
 /** Constrains a delta (dx, dy) to the nearest of H / V / 45° / 135°. */
 function constrainToCardinal(dx: number, dy: number): { x: number; y: number } {
   const len = Math.hypot(dx, dy);
@@ -562,10 +574,31 @@ export class HandleDragController {
     const { start, end, curvature } = snap;
     const chord = Math.hypot(end.x - start.x, end.y - start.y);
 
-    // Full-circle case: midpoint drag changes the radius
+    // Full-circle case: the midpoint handle is the FAR point of the loop
+    // (diametrically opposite the anchor). Dragging it both RESIZES and ROTATES
+    // the loop — the analytic continuation of the open-arc midpoint handle. The
+    // anchor (start) stays fixed; the far point follows the cursor, so the
+    // radius is half the anchor->cursor distance and the loop angle is the
+    // direction of that vector (loop dir = (sin a, -cos a) => a = atan2(dx,-dy)).
     if (chord < 1e-6) {
-      const newR = Math.max(2, Math.hypot(cursor.x - start.x, cursor.y - start.y));
-      this.scene.updateEdge(id, { curvature: { kind: "arc", sagitta: newR } });
+      if (ev.altKey) {
+        // Alt: pure ROTATE around the anchor, keeping the radius.
+        this.scene.updateEdge(id, {
+          angle: loopAngleToCursor(start, cursor, ev.shiftKey),
+        });
+        return;
+      }
+      // Normal: the far point follows the cursor — RESIZE + ROTATE. Shift snaps
+      // the rotation to 45°.
+      const dx = cursor.x - start.x;
+      const dy = cursor.y - start.y;
+      const newR = Math.max(2, Math.hypot(dx, dy) / 2);
+      let angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+      if (ev.shiftKey) angle = snapTo45(angle);
+      this.scene.updateEdge(id, {
+        curvature: { kind: "arc", sagitta: newR },
+        angle,
+      });
       return;
     }
 
@@ -627,22 +660,34 @@ export class HandleDragController {
     const { sagitta } = curvature;
     const chord = Math.hypot(end.x - start.x, end.y - start.y);
 
-    // Full-circle case
+    // Full-circle case. Modifiers (owner spec — they must work on loops too):
+    //   - Alt: ROTATE the loop around its anchor, no translation;
+    //   - Shift: TRANSLATE constrained to H/V/45°/135°;
+    //   - normal: TRANSLATE (center -> cursor).
+    // Translation preserves the rotation: the loop direction (anchor -> center)
+    // is (sin a, -cos a), so the anchor that puts the center at C is
+    // `C - r*(sin a, -cos a)`. The engine keeps `angle` (endpoints coincident).
     if (chord < 1e-6) {
       const r = Math.abs(sagitta) > 0 ? Math.abs(sagitta) : CIRCLE_RADIUS;
-      if (ev.shiftKey) {
-        // Translate circle in H/V/45°/135° directions
-        const initCenterY = start.y - r;
-        const dc = constrainToCardinal(cursor.x - start.x, cursor.y - initCenterY);
-        const newCx = start.x + dc.x;
-        const newCy = initCenterY + dc.y;
-        const newAnchor = { x: newCx, y: newCy + r };
-        this.scene.updateEdge(id, { start: newAnchor, end: newAnchor });
-      } else {
-        // Move center = translate circle
-        const newAnchor = { x: cursor.x, y: cursor.y + r };
-        this.scene.updateEdge(id, { start: newAnchor, end: newAnchor });
+      if (ev.altKey) {
+        this.scene.updateEdge(id, {
+          angle: loopAngleToCursor(start, cursor, ev.shiftKey),
+        });
+        return;
       }
+      const a = ((snap.angle ?? 0) * Math.PI) / 180;
+      const ux = Math.sin(a);
+      const uy = -Math.cos(a);
+      const initCenter = { x: start.x + r * ux, y: start.y + r * uy };
+      let center: Point;
+      if (ev.shiftKey) {
+        const dc = constrainToCardinal(cursor.x - initCenter.x, cursor.y - initCenter.y);
+        center = { x: initCenter.x + dc.x, y: initCenter.y + dc.y };
+      } else {
+        center = cursor;
+      }
+      const newAnchor = { x: center.x - r * ux, y: center.y - r * uy };
+      this.scene.updateEdge(id, { start: newAnchor, end: newAnchor });
       return;
     }
 

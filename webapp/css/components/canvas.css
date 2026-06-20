@@ -37,3 +37,7 @@
 .fdg-highlight {
   opacity: 0.5;
 }
+
+.fdg-canvas__svg[page-preview="false"] #fdg-pageRect {
+  display: none;
+}

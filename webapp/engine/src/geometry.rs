@@ -134,9 +134,10 @@ impl EdgeSampler {
         start: Point,
         end: Point,
         curvature: Curvature,
+        angle: f64,
         line_type: LineType,
     ) -> Option<Self> {
-        let base = BaseCurve::new(start, end, curvature);
+        let base = BaseCurve::new(start, end, curvature, angle);
         let total_len = base.length();
         if total_len <= EPS {
             return None;
@@ -207,10 +208,11 @@ pub fn sample_edge_path(
     start: Point,
     end: Point,
     curvature: Curvature,
+    angle: f64,
     line_type: LineType,
     offset: f64,
 ) -> EdgePath {
-    let Some(sampler) = EdgeSampler::new(start, end, curvature, line_type) else {
+    let Some(sampler) = EdgeSampler::new(start, end, curvature, angle, line_type) else {
         return EdgePath(vec![
             EdgeSample { point: start, tangent: Point { x: 1.0, y: 0.0 } },
             EdgeSample { point: end, tangent: Point { x: 1.0, y: 0.0 } },
@@ -246,10 +248,11 @@ pub fn sample_edge_baseline(
     start: Point,
     end: Point,
     curvature: Curvature,
+    angle: f64,
     line_type: LineType,
     offset: f64,
 ) -> EdgePolyline {
-    let Some(sampler) = EdgeSampler::new(start, end, curvature, line_type) else {
+    let Some(sampler) = EdgeSampler::new(start, end, curvature, angle, line_type) else {
         return EdgePolyline(vec![start, end]);
     };
     let mut out = Vec::with_capacity(sampler.n);
@@ -423,9 +426,41 @@ enum BaseCurve {
 }
 
 impl BaseCurve {
-    fn new(start: Point, end: Point, curvature: Curvature) -> Self {
+    /// A full circle (loop) through the attachment point `start`, radius
+    /// `|sagitta|`, oriented by `angle_deg` (the edge's loop rotation). The
+    /// center is `start + |sagitta| * (sin angle, -cos angle)` — perpendicular
+    /// to the last chord direction, so it matches the renderer's full-circle
+    /// path (`curvatureSubpathD`) exactly. Sampling spans a full turn (clockwise
+    /// in screen coordinates, matching the renderer's sweep), so markers and
+    /// wavy/springy decorations wrap around the loop.
+    fn full_circle(start: Point, sagitta: f64, angle_deg: f64) -> Self {
+        let r = sagitta.abs();
+        let a = angle_deg.to_radians();
+        let center = Point {
+            x: start.x + r * a.sin(),
+            y: start.y - r * a.cos(),
+        };
+        let angle_start = (start.y - center.y).atan2(start.x - center.x);
+        let angle_span = 2.0 * std::f64::consts::PI;
+        BaseCurve::Arc {
+            center,
+            radius: r,
+            angle_start,
+            angle_span,
+            length: r * angle_span,
+        }
+    }
+
+    fn new(start: Point, end: Point, curvature: Curvature, angle: f64) -> Self {
         let chord = (end.x - start.x).hypot(end.y - start.y);
         if chord <= EPS {
+            // Coincident endpoints: a full circle (loop) when there is a sagitta,
+            // oriented by the edge `angle`; otherwise a true degenerate point.
+            if let Curvature::Arc { sagitta } = curvature {
+                if sagitta.abs() > EPS {
+                    return BaseCurve::full_circle(start, sagitta, angle);
+                }
+            }
             return BaseCurve::Degenerate { start };
         }
         match curvature {
@@ -470,6 +505,17 @@ impl BaseCurve {
                 }
                 while span <= -std::f64::consts::PI {
                     span += 2.0 * std::f64::consts::PI;
+                }
+                // SEMICIRCLE (|sagitta| == chord/2): start and end are antipodal,
+                // so `a1 - a0` is exactly ±π and the normalization above always
+                // resolves the tie to +π — which sweeps the WRONG half for a
+                // POSITIVE sagitta (the center sits ON the chord here, so it
+                // carries no side info; only the sagitta sign does). The minor-arc
+                // sweep sign is the continuous limit -sign(sagitta) from both
+                // sides, so pin it; otherwise on-curve markers land on the
+                // opposite semicircle from the rendered arc.
+                if span == std::f64::consts::PI && sagitta > 0.0 {
+                    span = -std::f64::consts::PI;
                 }
                 if sagitta.abs() > half {
                     span = if span > 0.0 {

@@ -19,34 +19,13 @@
 
 import { defineSchema, type ObjectFields, type ObjectFromFields } from "./schema.js";
 import { rgba } from "./color.js";
-import type {
-  Curvature,
-  Filling,
-  LineType,
-  Multiplicity,
-  Stroke,
-} from "./values.js";
-
-/* -------------------------------------------------------------------------- */
-/* Reusable default values for composite fields                               */
-/* -------------------------------------------------------------------------- */
-
-const DEFAULT_STROKE: Stroke = {
-  kind: "line",
-  width: 1.5,
-  style: { kind: "solid" },
-  color: rgba(0, 0, 0),
-  cap: "round",
-};
-
-const DEFAULT_FILLING: Filling = { kind: "none" };
-
-const DEFAULT_LINE_TYPE: LineType = { kind: "straight" };
-
-const DEFAULT_MULTIPLICITY: Multiplicity = { kind: "single" };
-
-/** Default curvature: arc with zero sagitta = a straight segment. */
-const DEFAULT_CURVATURE: Curvature = { kind: "arc", sagitta: 0 };
+import {
+  DEFAULT_CURVATURE,
+  DEFAULT_FILLING,
+  DEFAULT_LINE_TYPE,
+  DEFAULT_MULTIPLICITY,
+  DEFAULT_STROKE,
+} from "./defaults.js";
 
 /* -------------------------------------------------------------------------- */
 /* Shared visual base (GLYPH_FIELDS)                                           */
@@ -82,6 +61,10 @@ export const SCHEMA = defineSchema({
   edge: {
     start: { editable: false, type: "point" },
     end: { editable: false, type: "point" },
+    // Loop rotation / chord-orientation backup (see Edge::angle in the engine).
+    // Not user-editable: the engine keeps it synced to the chord while the edge
+    // is open, and the handles set the loop rotation when it closes.
+    angle: { editable: false, type: "number" },
     curvature: { editable: true, type: "curvature", label: "Curvature", default: DEFAULT_CURVATURE },
     stroke: { editable: true, type: "stroke", label: "Stroke", default: DEFAULT_STROKE },
     lineType: { editable: true, type: "lineType", label: "Line", default: DEFAULT_LINE_TYPE },
@@ -135,6 +118,10 @@ export const SCHEMA = defineSchema({
     position: { editable: true, type: "number", label: "Position %", default: 50, min: -200, max: 300, step: 1 },
     orientToTangent: { editable: true, type: "checkbox", label: "Orient to tangent", default: true },
     angleOffset: { editable: true, type: "number", label: "Angle offset", default: 0, min: -360, max: 360, step: 1 },
+    // Offset from the on-curve anchor; axes rotate with the tangent when
+    // orientToTangent is on, else standard scene axes (see svg-renderer.ts).
+    shiftX: { editable: true, type: "number", label: "Shift X", default: 0, step: 0.5 },
+    shiftY: { editable: true, type: "number", label: "Shift Y", default: 0, step: 0.5 },
   },
 });
 

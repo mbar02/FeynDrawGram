@@ -150,6 +150,91 @@
   border-radius: var(--fdg-radius-sm);
 }
 
+/* ---- Icon dropdown (composites/icon-select.ts) ------------------------- *
+ * A custom <select> replacement that shows an icon + label per row (native
+ * options can't hold SVG). Used by the preset bar and the node/edge type
+ * selectors. */
+.fdg-iconselect {
+  position: relative;
+  width: 100%;
+}
+.fdg-iconselect__trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  width: 100%;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  text-align: left;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+.fdg-iconselect__trigger:hover {
+  background: var(--fdg-color-hover);
+}
+.fdg-iconselect__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fdg-iconselect__caret {
+  flex: 0 0 auto;
+  opacity: 0.6;
+}
+.fdg-iconselect__icon {
+  display: inline-flex;
+  align-items: center;
+  /* Width follows the icon's aspect ratio (fixed height): square glyphs stay
+   * 18x18, the wide line presets (viewBox 64x24, imported from the file) render
+   * proportionally wide instead of being squished into a square. */
+  flex: 0 0 auto;
+  height: 18px;
+}
+.fdg-iconselect__icon:empty {
+  display: none; /* no phantom gap when a row has no icon */
+}
+.fdg-iconselect__icon svg {
+  display: block;
+  height: 18px;
+  width: auto;
+  max-width: 64px;
+}
+.fdg-iconselect__menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: var(--fdg-z-popover);
+  margin: 0;
+  padding: var(--fdg-space-1);
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--fdg-color-surface);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  box-shadow: 0 4px 12px var(--fdg-color-shadow);
+}
+.fdg-iconselect__option {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+.fdg-iconselect__option:hover {
+  background: var(--fdg-color-hover);
+}
+.fdg-iconselect__option[aria-selected="true"] {
+  background: var(--fdg-color-active);
+}
+
 /* ---- Properties: label + control rows --------------------------------- */
 /* Vertical stack: label on top, control directly below it. This keeps the
  * panel usable at narrow widths — the previous side-by-side layout pushed

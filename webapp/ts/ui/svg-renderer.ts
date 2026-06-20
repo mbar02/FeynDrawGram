@@ -271,6 +271,18 @@ function glyphVisual(
   const el = glyphShapeElement(glyph.shape);
   applyStroke(el, glyph.stroke);
   applyFilling(el, glyph.filling, patternCtx);
+  // The odot center dot is a SOLID disc in the stroke color, independent of the
+  // glyph fill (so it stays a clear dot even when the circle is unfilled).
+  if (glyph.shape.kind === "odot") {
+    const dot = el.querySelector('[data-role="odot-dot"]');
+    if (dot !== null) {
+      dot.setAttribute(
+        "fill",
+        glyph.stroke.kind === "line" ? colorToCss(glyph.stroke.color) : "none",
+      );
+      dot.setAttribute("stroke", "none");
+    }
+  }
   el.setAttribute("pointer-events", "none");
   return el;
 }
@@ -298,19 +310,20 @@ function edgeStrandD(
   start: Point2,
   end: Point2,
   curvature: Curvature,
+  angleDeg: number,
   lineType: LineType,
   offset: number,
 ): string {
   if (lineType.kind === "straight") {
     return offset === 0
-      ? curvatureToD(start, end, curvature)
+      ? curvatureToD(start, end, curvature, angleDeg)
       : polylineToD(
-          scene.sampleEdgeBaseline(start, end, curvature, lineType, offset) as
+          scene.sampleEdgeBaseline(start, end, curvature, angleDeg, lineType, offset) as
             unknown as ReadonlyArray<Point2>,
         );
   }
   return smoothPathD(
-    scene.sampleEdgePath(start, end, curvature, lineType, offset) as unknown as
+    scene.sampleEdgePath(start, end, curvature, angleDeg, lineType, offset) as unknown as
       ReadonlyArray<EdgeSampleLike>,
   );
 }
@@ -325,16 +338,17 @@ function edgeVisibleDs(
   start: Point2,
   end: Point2,
   curvature: Curvature,
+  angleDeg: number,
   lineType: LineType,
   multiplicity: Multiplicity,
 ): string[] {
   if (multiplicity.kind === "double") {
     const half = multiplicity.spacing / 2;
     return [-half, half].map((off) =>
-      edgeStrandD(scene, start, end, curvature, lineType, off),
+      edgeStrandD(scene, start, end, curvature, angleDeg, lineType, off),
     );
   }
-  return [edgeStrandD(scene, start, end, curvature, lineType, 0)];
+  return [edgeStrandD(scene, start, end, curvature, angleDeg, lineType, 0)];
 }
 
 /**
@@ -414,11 +428,13 @@ function renderEdge(
   // Visible path(s): one (single) or two parallel strands (double). Each gets
   // `pointer-events="none"` so the painted stroke never intercepts on its own —
   // clicks go through to the hit path below, which has the fat clickable area.
+  const angleDeg = e.angle ?? 0;
   for (const vd of edgeVisibleDs(
     scene,
     e.start,
     e.end,
     e.curvature,
+    angleDeg,
     e.lineType,
     e.multiplicity,
   )) {
@@ -438,7 +454,7 @@ function renderEdge(
   const hitPath = document.createElementNS(SVG_NS, "path");
   hitPath.setAttribute(
     "d",
-    edgeStrandD(scene, e.start, e.end, e.curvature, e.lineType, 0),
+    edgeStrandD(scene, e.start, e.end, e.curvature, angleDeg, e.lineType, 0),
   );
   hitPath.setAttribute("fill", "none");
   hitPath.setAttribute("stroke", "transparent");
@@ -457,6 +473,7 @@ function renderEdge(
       e.start,
       e.end,
       e.curvature,
+      angleDeg,
       e.lineType,
       0,
     ) as unknown as ReadonlyArray<Point2>;
@@ -581,16 +598,18 @@ function edgeDrawnSubpathD(
   edge: EdgeObject,
   reversed: boolean,
 ): string {
+  const angleDeg = edge.angle ?? 0;
   if (edge.lineType.kind === "straight") {
     const [from, to, curvature] = reversed
       ? [edge.end, edge.start, reverseCurvature(edge.curvature)]
       : [edge.start, edge.end, edge.curvature];
-    return curvatureSubpathD(from, to, curvature);
+    return curvatureSubpathD(from, to, curvature, angleDeg);
   }
   let samples = scene.sampleEdgePath(
     edge.start,
     edge.end,
     edge.curvature,
+    angleDeg,
     edge.lineType,
     0,
   ) as unknown as EdgeSampleLike[];
@@ -648,8 +667,8 @@ function polylineToD(pts: ReadonlyArray<Point2>): string {
  * Full SVG `d` string for a single edge: `M start ...` plus one command.
  * Used by renderEdge for its own <path> element.
  */
-function curvatureToD(a: Point2, b: Point2, c: Curvature): string {
-  return `M${a.x},${a.y} ${curvatureSubpathD(a, b, c)}`;
+function curvatureToD(a: Point2, b: Point2, c: Curvature, angleDeg: number): string {
+  return `M${a.x},${a.y} ${curvatureSubpathD(a, b, c, angleDeg)}`;
 }
 
 /**
@@ -669,7 +688,7 @@ function curvatureToD(a: Point2, b: Point2, c: Curvature): string {
  *   pushed along their respective tangent vectors (angle in degrees, length
  *   in the same units as positions).
  */
-function curvatureSubpathD(a: Point2, b: Point2, c: Curvature): string {
+function curvatureSubpathD(a: Point2, b: Point2, c: Curvature, angleDeg: number): string {
   if (c.kind === "arc") {
     const s = c.sagitta;
     if (s === 0) return `L${b.x},${b.y}`;
@@ -677,12 +696,15 @@ function curvatureSubpathD(a: Point2, b: Point2, c: Curvature): string {
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
     if (len < 1e-6) {
-      // Full circle: endpoints coincide, sagitta IS the radius.
-      // Convention: center at (a.x, a.y − r), rendered as two CW semicircles
-      // split at the top of the circle (a.x, a.y − 2r).
+      // Full circle (loop): endpoints coincide, sagitta IS the radius. The edge
+      // `angleDeg` is the loop rotation — center perpendicular to the last chord
+      // direction at `start + |s|*(sin angle, -cos angle)`; angle 0 = center
+      // straight up. Rendered as two semicircles split at the diametric point.
       const r = Math.abs(s);
-      const topY = a.y - 2 * r;
-      return `A${r},${r} 0 1 1 ${a.x},${topY} A${r},${r} 0 1 1 ${a.x},${a.y}`;
+      const th = (angleDeg * Math.PI) / 180;
+      const antiX = a.x + 2 * r * Math.sin(th);
+      const antiY = a.y - 2 * r * Math.cos(th);
+      return `A${r},${r} 0 1 1 ${antiX},${antiY} A${r},${r} 0 1 1 ${a.x},${a.y}`;
     }
     const half = len / 2;
     const r = (s * s + half * half) / (2 * Math.abs(s));
@@ -973,6 +995,17 @@ function glyphShapeElement(shape: GlyphShape): SVGElement {
       g.appendChild(line(0, -hy, 0, hy));
       return g;
     }
+    case "odot": {
+      // A circle with a solid dot in the middle (⊙). The outer ellipse takes
+      // the glyph stroke + fill; the center dot is filled with the stroke color
+      // by glyphVisual (it carries data-role="odot-dot").
+      const g = document.createElementNS(SVG_NS, "g");
+      g.appendChild(ellipse(shape.width / 2, shape.height / 2));
+      const dot = ellipse((shape.width / 2) * 0.28, (shape.height / 2) * 0.28);
+      dot.setAttribute("data-role", "odot-dot");
+      g.appendChild(dot);
+      return g;
+    }
     case "boxcross": {
       const g = document.createElementNS(SVG_NS, "g");
       const hx = shape.width / 2;
@@ -1099,11 +1132,31 @@ function pointTangentAlong(
 }
 
 /**
+ * The marker's shift expressed in SCENE coordinates. When orientToTangent is on,
+ * the (shiftX, shiftY) vector is rotated by the baseline tangent angle so X runs
+ * along the tangent and Y along the normal; otherwise it is used as-is (standard
+ * scene axes). Exported so snap (`markerCenter`) places its point exactly where
+ * the marker is drawn.
+ */
+export function shiftVector(
+  marker: Pick<CurveMarker, "shiftX" | "shiftY" | "orientToTangent">,
+  tangentDeg: number,
+): { x: number; y: number } {
+  const dx = marker.shiftX ?? 0;
+  const dy = marker.shiftY ?? 0;
+  if (!marker.orientToTangent) return { x: dx, y: dy };
+  const a = (tangentDeg * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
+}
+
+/**
  * Lays an inline marker along an edge's BASELINE polyline at position% (by arc
  * length), oriented to the baseline tangent there. `baseline` is the sampled
  * curvature curve WITHOUT line-type modulation, so the marker follows the
  * smooth curve, not a wavy/springy decoration nor the straight chord. Honors
- * the marker's orient/angle.
+ * the marker's orient/angle/shift.
  */
 function renderInlineMarker(
   marker: CurveMarker,
@@ -1115,11 +1168,16 @@ function renderInlineMarker(
   let angle = marker.angleOffset;
   if (marker.orientToTangent) angle += angleDeg;
 
+  // Shift from the anchor. orientToTangent ON: the axes rotate with the curve
+  // tangent (rotating the (shiftX,shiftY) vector by the tangent angle = X along
+  // the tangent, Y along the normal). OFF: standard scene axes.
+  const { x: sx, y: sy } = shiftVector(marker, angleDeg);
+
   const g = document.createElementNS(SVG_NS, "g");
   // Translate + rotate only — same NO-SCALE policy as renderNode. Marker
   // dimensions live inside `marker.shape` (rx/ry or width/height), so the
   // stroke stays at its intrinsic width regardless of glyph size.
-  g.setAttribute("transform", `translate(${x},${y}) rotate(${angle})`);
+  g.setAttribute("transform", `translate(${x + sx},${y + sy}) rotate(${angle})`);
   // cancelRotationDeg = the marker's own rotation so a pattern fill stays
   // world-oriented despite the marker's rotate(angle).
   g.appendChild(
@@ -1149,7 +1207,7 @@ function renderInlineMarker(
 /** Editable visual fields of an edge that the preview needs. */
 export type EdgePreviewInput = Pick<
   Extract<SceneObject, { type: "edge" }>,
-  "start" | "end" | "curvature" | "stroke" | "lineType" | "multiplicity" | "markers"
+  "start" | "end" | "curvature" | "angle" | "stroke" | "lineType" | "multiplicity" | "markers"
 >;
 
 /**
@@ -1175,11 +1233,13 @@ export function buildEdgePreview(
   const g = document.createElementNS(SVG_NS, "g") as SVGGElement;
   g.setAttribute("pointer-events", "none");
 
+  const angleDeg = edge.angle ?? 0;
   for (const vd of edgeVisibleDs(
     scene,
     edge.start,
     edge.end,
     edge.curvature,
+    angleDeg,
     edge.lineType,
     edge.multiplicity,
   )) {
@@ -1197,6 +1257,7 @@ export function buildEdgePreview(
       edge.start,
       edge.end,
       edge.curvature,
+      angleDeg,
       edge.lineType,
       0,
     ) as unknown as ReadonlyArray<Point2>;

@@ -35,7 +35,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import * as esbuild from "esbuild";
 import { parseYaml } from "./yaml.mjs";
-import { iconSvg } from "./icons.mjs";
+import { iconSvg, allIcons } from "./icons.mjs";
+import { readAppVersion } from "./version.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -268,6 +269,23 @@ export const TOOLBAR_TOOLS: ToolDescriptor[] = ${tsLiteral(tools, 1)};
   return { html: parts.join("\n"), ts };
 }
 
+/**
+ * Emits ts/generated/icons.gen.ts: a `name -> inline <svg>` map for the RUNTIME
+ * (the property-panel dropdowns), built from the same cleaned/themed icons the
+ * menubar/toolbar use. The browser can't read the SVG files, so we bake them in.
+ */
+function genIcons() {
+  const entries = Object.entries(allIcons())
+    .map(([name, svg]) => `  ${JSON.stringify(name)}: ${JSON.stringify(svg)},`)
+    .join("\n");
+  return `${HEADER}
+/** Icon name -> inline SVG markup (colors themed via CSS custom properties). */
+export const ICON_SVG: Record<string, string> = {
+${entries}
+};
+`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Main                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -306,6 +324,13 @@ async function main() {
   html = headerRe.test(html)
     ? html.replace(headerRe, `$1${banner}\n`)
     : html.replace("<!DOCTYPE html>", `<!DOCTYPE html>\n${banner}`);
+
+  // CACHE BUSTING: stamp `?v=<APP_VERSION>` on the css/js URLs so a release
+  // (= a version bump in ts/core/version.ts) makes every browser re-fetch the
+  // libraries instead of serving stale cache. The template keeps plain URLs.
+  const v = readAppVersion();
+  html = html.replace('href="css/main.css"', `href="css/main.css?v=${v}"`);
+  html = html.replace('src="js/main.js"', `src="js/main.js?v=${v}"`);
   writeFileSync(INDEX_HTML, html, "utf8");
 
   // 2) Write the TYPED DATA modules (no markup) into ts/generated/.
@@ -314,6 +339,7 @@ async function main() {
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(resolve(OUT_DIR, "menu.gen.ts"), menu.ts, "utf8");
   writeFileSync(resolve(OUT_DIR, "toolbar.gen.ts"), toolbar.ts, "utf8");
+  writeFileSync(resolve(OUT_DIR, "icons.gen.ts"), genIcons(), "utf8");
 
   const toolCount = yaml.toolbar.filter((t) => !t.separator).length;
   console.log(

@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, existsSync } fr
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { readAppVersion } from "./version.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -73,9 +74,12 @@ function cleanHtml() {
   // Remove HTML comments (non-greedy, across newlines).
   html = html.replace(/<!--[\s\S]*?-->/g, "");
 
-  // Rewrite asset references to the bundled files.
-  html = html.replace(/href="css\/main\.css"/g, 'href="app.css"');
-  html = html.replace(/src="js\/main\.js"/g, 'src="app.js"');
+  // Rewrite asset references to the bundled files, keeping the cache-busting
+  // `?v=<version>` (codegen stamped it on the dev URLs; the deployed site
+  // needs it just the same so a release forces a re-fetch).
+  const v = readAppVersion();
+  html = html.replace(/href="css\/main\.css[^"]*"/g, `href="app.css?v=${v}"`);
+  html = html.replace(/src="js\/main\.js[^"]*"/g, `src="app.js?v=${v}"`);
 
   // Remove build-only attributes.
   html = html.replace(/\s+data-keep(?=[\s>])/g, "");

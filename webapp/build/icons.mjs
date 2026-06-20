@@ -1,54 +1,228 @@
 /* =============================================================================
- * build/icons.mjs — Icon name -> inline SVG table (build-time)
+ * build/icons.mjs — Icon name -> inline SVG (build-time, from icons/*.svg)
  * -----------------------------------------------------------------------------
- * The YAML uses abstract icon names (e.g. "save", "wave"). The codegen turns
- * each name into a small inline SVG so the app has no icon-font dependency.
- * Add a new icon by adding an entry here. Unknown names fall back to a dot.
+ * The hand-drawn icons live in icons/{menubar,tools,preset}/*.svg (Inkscape
+ * sources). Rather than hand-copy cleaned markup here, this module READS each
+ * SVG at build time and keeps only the SENSIBLE parts: the drawable elements
+ * (path/circle/rect/line/g-with-transform), their geometry, and a trimmed
+ * `style`. Everything Inkscape-specific is dropped — the <?xml?> header, the
+ * <sodipodi:namedview> (which holds the editor grid color #0099e5 and
+ * deskcolor #d1d1d1 — NOT real content), <defs>, ids, and every inkscape:* /
+ * sodipodi:* attribute. So the SVG files stay the single source of truth: edit
+ * in Inkscape, rebuild, done.
  *
- * Each value is the INNER markup of a 24x24 viewBox SVG using currentColor, so
- * it inherits the surrounding text color and themes automatically.
+ * COLORS are unified and themed via CSS custom properties (see css/tokens.css):
+ * the grayscale ink follows the app text tokens (so light/dark just work), and
+ * the accents (red/green/blue/lens) map to fixed icon-palette tokens. The
+ * mapping (owner spec):
+ *   #000000 -> --fdg-color-text         (primary ink)
+ *   #7f7f7f -> --fdg-color-text-muted   (secondary ink, the 127 grey)
+ *   #bfbfbf -> --fdg-color-border       (faint ink / halos, the 191 grey)
+ *   #ffffff -> --fdg-color-surface      (paper / fills)
+ *   #bf3f3f / #bf0000 / #ff0000 -> --fdg-ic-red    (all reds unified)
+ *   #3fbf3f -> --fdg-ic-green
+ *   #3f7fbf -> --fdg-ic-blue            (accent blue, value kept)
+ *   #0000ff -> --fdg-ic-info            (info-badge blue, value kept)
+ *   #00bfff -> --fdg-ic-lens            (magnifier lens, value + alpha kept)
  * ========================================================================== */
 
-const STROKE =
-  'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { dirname, join, basename } from "node:path";
+import { fileURLToPath } from "node:url";
 
-/** name -> inner SVG markup */
-const ICONS = {
-  // --- menu icons ---
-  "file-plus": `<path ${STROKE} d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path ${STROKE} d="M14 3v5h5M12 12v6M9 15h6"/>`,
-  "folder-open": `<path ${STROKE} d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3z"/><path ${STROKE} d="M3 10h18l-2 8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/>`,
-  save: `<path ${STROKE} d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path ${STROKE} d="M8 3v5h7M8 21v-6h8v6"/>`,
-  undo: `<path ${STROKE} d="M9 7L4 12l5 5"/><path ${STROKE} d="M4 12h11a5 5 0 0 1 0 10h-1"/>`,
-  redo: `<path ${STROKE} d="M15 7l5 5-5 5"/><path ${STROKE} d="M20 12H9a5 5 0 0 0 0 10h1"/>`,
-  code: `<path ${STROKE} d="M8 8l-4 4 4 4M16 8l4 4-4 4"/>`,
-  image: `<rect ${STROKE} x="3" y="4" width="18" height="16" rx="2"/><circle ${STROKE} cx="9" cy="10" r="2"/><path ${STROKE} d="M21 17l-5-5L5 21"/>`,
-  braces: `<path ${STROKE} d="M8 4a2 2 0 0 0-2 2v3a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3a2 2 0 0 0 2 2M16 4a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3a2 2 0 0 1-2 2"/>`,
-  printer: `<path ${STROKE} d="M6 9V3h12v6"/><path ${STROKE} d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect ${STROKE} x="6" y="14" width="12" height="7"/>`,
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ICONS_DIR = join(__dirname, "..", "icons");
+const SUBDIRS = ["menubar", "tools", "preset"];
 
-  // --- tool icons ---
-  cursor: `<path ${STROKE} d="M4 3l7 17 2-7 7-2z"/>`,
-  hand: `<path ${STROKE} d="M6 11V6a1.5 1.5 0 0 1 3 0v4M9 10V4.5a1.5 1.5 0 0 1 3 0V10M12 10V5.5a1.5 1.5 0 0 1 3 0V11M15 11V7.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1.5a5 5 0 0 1-3.6-1.5L4 15a1.5 1.5 0 0 1 2.3-2L8 14.5"/>`,
-  node: `<circle ${STROKE} cx="12" cy="12" r="6"/>`,
-  line: `<path ${STROKE} d="M4 20L20 4"/>`,
-  wave: `<path ${STROKE} d="M3 12c2-4 4 4 6 0s4-4 6 0 4 4 6 0"/>`,
-  coil: `<path ${STROKE} d="M4 14a3 3 0 1 1 4 0 3 3 0 1 0 4 0 3 3 0 1 1 4 0 3 3 0 1 0 4 0"/>`,
-  blob: `<ellipse fill="currentColor" cx="12" cy="12" rx="8" ry="6"/>`,
-  path: `<path ${STROKE} d="M5 19l3-12 7 4 4-7"/>`,
-  text: `<path ${STROKE} d="M5 5h14M12 5v14"/>`,
+/* -------------------------------------------------------------------------- */
+/* Color mapping (source hex -> CSS custom property)                           */
+/* -------------------------------------------------------------------------- */
+
+const COLOR_MAP = {
+  "#000000": "var(--fdg-color-text)",
+  "#7f7f7f": "var(--fdg-color-text-muted)",
+  "#bfbfbf": "var(--fdg-color-border)",
+  "#ffffff": "var(--fdg-color-surface)",
+  // all reds collapse to one
+  "#bf3f3f": "var(--fdg-ic-dark-red)",
+  "#bf0000": "var(--fdg-ic-dark-red)",
+  "#ff0000": "var(--fdg-ic-red)",
+  // green
+  "#3fbf3f": "var(--fdg-ic-green)",
+  // blues — kept distinct, just tokenized
+  "#3f7fbf": "var(--fdg-ic-blue)",
+  "#0000ff": "var(--fdg-ic-info)",
+  // magnifier lens (alpha stays on the element as fill-opacity)
+  "#00bfff": "var(--fdg-ic-lens)",
 };
 
-const FALLBACK = `<circle fill="currentColor" cx="12" cy="12" r="3"/>`;
+/** Unknown colors seen during a build — reported so surprises surface. */
+const unmapped = new Set();
+
+function mapColor(value) {
+  const v = value.trim().toLowerCase();
+  if (v === "none") return "none";
+  const mapped = COLOR_MAP[v];
+  if (mapped) return mapped;
+  if (/^#[0-9a-f]{6}$/.test(v)) unmapped.add(v);
+  return value;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Style cleaning                                                              */
+/* -------------------------------------------------------------------------- */
+
+/** Style properties worth keeping; everything else (paint-order, …) is dropped. */
+const KEEP_STYLE_PROPS = new Set([
+  "fill",
+  "stroke",
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-dasharray",
+  "fill-opacity",
+  "stroke-opacity",
+]);
+
+function cleanStyle(style) {
+  const out = [];
+  for (const decl of style.split(";")) {
+    const i = decl.indexOf(":");
+    if (i < 0) continue;
+    const prop = decl.slice(0, i).trim();
+    let val = decl.slice(i + 1).trim();
+    if (!KEEP_STYLE_PROPS.has(prop)) continue;
+    // Drop default-valued opacities / dashes (they say nothing).
+    if ((prop === "fill-opacity" || prop === "stroke-opacity") && parseFloat(val) === 1) continue;
+    if (prop === "stroke-dasharray" && val === "none") continue;
+    if (prop === "fill" || prop === "stroke") val = mapColor(val);
+    out.push(`${prop}:${val}`);
+  }
+  return out.join(";");
+}
+
+/* -------------------------------------------------------------------------- */
+/* SVG -> cleaned inner markup                                                 */
+/* -------------------------------------------------------------------------- */
+
+/** Removes editor cruft: the <?xml?> header, comments, <sodipodi:namedview>
+ *  (which holds the editor grid/desk colors — not content), and <defs>. */
+function stripCruft(svg) {
+  return svg
+    .replace(/<\?xml[\s\S]*?\?>/g, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<sodipodi:namedview[\s\S]*?<\/sodipodi:namedview>/g, "")
+    .replace(/<sodipodi:namedview[\s\S]*?\/>/g, "")
+    .replace(/<defs[\s\S]*?<\/defs>/g, "")
+    .replace(/<defs[\s\S]*?\/>/g, "");
+}
+
+/** The <svg> body (the drawing layer <g> and below). The layer <g> is KEPT (not
+ *  unwrapped here) because some icons — the presets — carry their
+ *  `transform="translate(…)"` on that very group; scrub() drops it later only
+ *  when it turns out to have no attributes. */
+function innerContent(svg) {
+  const body = svg.match(/<svg\b[^>]*>([\s\S]*)<\/svg>/);
+  return body ? body[1] : svg;
+}
+
+/** The `viewBox` declared on the source file's <svg> element, imported as-is so
+ *  the icon keeps its authored coordinate box (falls back to a 24×24 box if the
+ *  attribute is absent — Inkscape always writes one). */
+function readViewBox(svg) {
+  const m = svg.match(/<svg\b[^>]*\bviewBox="([^"]*)"/);
+  return m ? m[1] : "0 0 24 24";
+}
+
+/** Removes editor-only attributes and unifies colors, KEEPING structure
+ *  (nested <g transform>, element transforms, geometry) intact. */
+function scrub(inner) {
+  let s = inner.replace(
+    /\s+(?:id|inkscape:[\w-]+|sodipodi:[\w-]+|pointer-events)="[^"]*"/g,
+    "",
+  );
+  // Colors live either in a `style` (most icons) or as fill/stroke ATTRIBUTES
+  // (some presets) — map both.
+  s = s.replace(/style="([^"]*)"/g, (_, st) => `style="${cleanStyle(st)}"`);
+  s = s.replace(/\b(fill|stroke)="([^"]*)"/g, (_, attr, val) => `${attr}="${mapColor(val)}"`);
+  // Compact whitespace: collapse runs to one space, drop gaps between tags.
+  s = s.replace(/\s+/g, " ").replace(/\s*\/>/g, "/>").replace(/>\s+</g, "><").trim();
+  // Unwrap the layer <g> when it carries nothing (kept only when it has a
+  // transform, e.g. the presets); a transform-bearing group stays.
+  s = s.replace(/^<g>([\s\S]*)<\/g>$/, "$1").trim();
+  return s;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Name resolution + cache                                                     */
+/* -------------------------------------------------------------------------- */
+
+/** Filename stem -> absolute path, built once by scanning the icon subdirs. */
+const fileIndex = (() => {
+  const index = {};
+  for (const sub of SUBDIRS) {
+    const dir = join(ICONS_DIR, sub);
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith(".svg") || f.includes(" copy")) continue; // skip dup exports
+      index[basename(f, ".svg")] = join(dir, f);
+    }
+  }
+  return index;
+})();
+
+const cache = new Map();
+
+/** The cleaned icon for a name (= the SVG file stem): `{ inner, viewBox }`, or
+ *  null if unknown. Cached. The toolbar (config/menu.yaml) and menubar
+ *  (ts/core/menus.ts) use the file stems directly, so no name aliasing is needed. */
+function iconFor(name) {
+  if (cache.has(name)) return cache.get(name);
+  const file = fileIndex[name];
+  let entry = null;
+  if (file) {
+    const raw = readFileSync(file, "utf8");
+    entry = {
+      inner: scrub(innerContent(stripCruft(raw))),
+      viewBox: readViewBox(raw),
+    };
+  }
+  cache.set(name, entry);
+  return entry;
+}
+
+/** Shown when a name resolves to no file — a small themed dot. */
+const FALLBACK = `<circle fill="var(--fdg-color-text-muted)" cx="12" cy="12" r="3"/>`;
 
 /**
- * Returns a full <svg> string for an icon name (or a fallback).
+ * Returns a full <svg> string for an icon name (or a fallback dot).
  * @param {string|undefined} name
  * @returns {string}
  */
 export function iconSvg(name) {
-  const inner = (name && ICONS[name]) || FALLBACK;
-  return `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+  const entry = name ? iconFor(name) : null;
+  if (unmapped.size > 0) {
+    console.warn(`icons: unmapped colors seen: ${[...unmapped].join(", ")}`);
+    unmapped.clear();
+  }
+  const inner = entry ? entry.inner : FALLBACK;
+  const box = entry ? entry.viewBox : "0 0 24 24";
+  return `<svg viewBox="${box}" aria-hidden="true">${inner}</svg>`;
 }
 
 export function hasIcon(name) {
-  return Boolean(name && ICONS[name]);
+  return Boolean(name && iconFor(name) !== null);
+}
+
+/**
+ * Every icon as a `name -> full <svg> string` map. The codegen writes this into
+ * ts/generated/icons.gen.ts so the RUNTIME (property-panel dropdowns) can show
+ * the same themed icons the menubar/toolbar get at build time — the browser
+ * can't read the SVG files itself.
+ * @returns {Record<string,string>}
+ */
+export function allIcons() {
+  const out = {};
+  for (const name of Object.keys(fileIndex).sort()) out[name] = iconSvg(name);
+  return out;
 }

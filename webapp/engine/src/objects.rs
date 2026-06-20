@@ -71,6 +71,19 @@ pub struct Edge {
     /// which renders as a straight line; non-zero sagitta produces a circular
     /// arc; Bezier is the opt-in mode for tangent-driven curves.
     pub curvature: Curvature,
+    /// Orientation, in DEGREES. Dual role:
+    ///   - OPEN edge (start != end): a BACKUP that tracks the chord orientation
+    ///     `atan2(end - start)`; the engine refreshes it on every geometry edit
+    ///     (see `Scene::refresh_edge_angle`), so it is purely derived here.
+    ///   - CLOSED loop (coincident endpoints): now LOAD-BEARING — it is the loop
+    ///     rotation. The full circle is drawn/sampled with its center at
+    ///     `start + |sagitta| * (sin angle, -cos angle)` (perpendicular to the
+    ///     last chord direction = where the closing arc bulged; angle 0 = center
+    ///     straight up). Keeping the last open value when the edge closes is what
+    ///     makes the loop the analytic continuation of the closing arc.
+    /// `#[serde(default)]` keeps pre-angle files loading (missing → 0).
+    #[serde(default)]
+    pub angle: f64,
     pub stroke: Stroke,
     pub line_type: LineType,
     pub multiplicity: Multiplicity,

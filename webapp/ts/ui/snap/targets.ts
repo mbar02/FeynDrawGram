@@ -33,6 +33,7 @@ import {
   SegmentTarget,
 } from "./primitives.js";
 import { MIN_NODE_INTERACTIVE_PX, nodeMaxDim } from "../node-metrics.js";
+import { shiftVector } from "../svg-renderer.js";
 import type { SnapTarget0D, SnapTarget1D } from "./types.js";
 
 /* -------------------------------------------------------------------------- */
@@ -120,13 +121,12 @@ export function targetsForObject(
         // midpoint): both can be on simultaneously, they're two
         // different snap targets. We reuse ArcTarget's closed-form
         // geometry so the sign convention stays in sync with
-        // intersect.ts / closest.
-        const arc = new ArcTarget(obj.start, obj.end, obj.curvature.sagitta);
-        p0.push({
-          kind: "0d",
-          point: arc.center(),
-          label: "arc center",
-        });
+        // intersect.ts / closest. A loop (coincident endpoints) has no
+        // chord, so its center is derived from the loop `angle` instead.
+        const center = isLoop(obj)
+          ? loopCenter(obj.start, obj.curvature.sagitta, obj.angle ?? 0)
+          : new ArcTarget(obj.start, obj.end, obj.curvature.sagitta).center();
+        p0.push({ kind: "0d", point: center, label: "arc center" });
       }
       if (flags.edgePointsOnCurve) {
         // 1-D target representing the edge's BASE geometry — never the
@@ -138,7 +138,15 @@ export function targetsForObject(
         //   - everything else (straight chord) → SegmentTarget
         const c = obj.curvature;
         if (c.kind === "arc" && c.sagitta !== 0) {
-          add1(new ArcTarget(obj.start, obj.end, c.sagitta, "edge arc"));
+          if (isLoop(obj)) {
+            // Full-circle loop: a circle (degenerate ellipse) at the loop
+            // center, radius |sagitta|. ArcTarget needs a chord, which a loop
+            // lacks, so use EllipseTarget instead.
+            const r = Math.abs(c.sagitta);
+            add1(new EllipseTarget(loopCenter(obj.start, c.sagitta, obj.angle ?? 0), r, r, 0, "edge loop"));
+          } else {
+            add1(new ArcTarget(obj.start, obj.end, c.sagitta, "edge arc"));
+          }
         } else if (c.kind === "bezier") {
           add1(
             new BezierTarget(
@@ -243,7 +251,7 @@ export function gridTargetsFor(
  * The 1-D snap targets for a node's BORDER (its drawn silhouette), rotated by
  * the node's `direction` around its center — matching how the renderer draws
  * the shape (`translate(center) rotate(direction)`).
- *   - ellipse / otimes / ocross → one EllipseTarget (the outer ellipse);
+ *   - ellipse / otimes / ocross / odot → one EllipseTarget (the outer ellipse);
  *   - box / boxcross            → the 4 rectangle edges;
  *   - arrow                     → 2 straight edges + 1 cubic (the bulged back);
  *   - cross                     → the 2 stroke arms (its only geometry).
@@ -275,6 +283,7 @@ function nodeBorderTargets(
       return [new EllipseTarget(center, shape.rx, shape.ry, direction, "node border")];
     case "otimes":
     case "ocross":
+    case "odot":
       return [
         new EllipseTarget(center, shape.width / 2, shape.height / 2, direction, "node border"),
       ];
@@ -339,10 +348,22 @@ function markerCenter(
     edge.start,
     edge.end,
     edge.curvature,
+    edge.angle ?? 0,
     edge.lineType,
     0,
   ) as unknown as ReadonlyArray<Point>;
-  return pointAlongPolyline(baseline, marker.position / 100);
+  const t = marker.position / 100;
+  const p = pointAlongPolyline(baseline, t);
+  // Apply the marker's shift so the snap point lands where the glyph is drawn.
+  // The shift frame needs the baseline tangent at t (when orientToTangent is
+  // on); take it by a small central difference along the baseline.
+  const eps = 1e-3;
+  const ahead = pointAlongPolyline(baseline, t + eps);
+  const behind = pointAlongPolyline(baseline, t - eps);
+  const tangentDeg =
+    (Math.atan2(ahead.y - behind.y, ahead.x - behind.x) * 180) / Math.PI;
+  const s = shiftVector(marker, tangentDeg);
+  return { x: p.x + s.x, y: p.y + s.y };
 }
 
 /**
@@ -391,6 +412,21 @@ function pointAlongPolyline(poly: ReadonlyArray<Point>, t: number): Point {
     acc += L;
   }
   return { x: poly[n - 1]!.x, y: poly[n - 1]!.y };
+}
+
+/** True when the edge's endpoints coincide (a full-circle loop). Matches the
+ *  engine's loop threshold in geometry.rs. */
+function isLoop(e: { start: Point; end: Point }): boolean {
+  return Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y) < 1e-6;
+}
+
+/** Center of a loop's circle: `start + |sagitta|*(sin angle, -cos angle)`.
+ *  Kept in sync with the renderer (curvatureSubpathD) and the engine
+ *  (BaseCurve::full_circle). */
+function loopCenter(start: Point, sagitta: number, angleDeg: number): Point {
+  const r = Math.abs(sagitta);
+  const a = (angleDeg * Math.PI) / 180;
+  return { x: start.x + r * Math.sin(a), y: start.y - r * Math.cos(a) };
 }
 
 function degToRad(deg: number): number {

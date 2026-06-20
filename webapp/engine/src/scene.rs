@@ -72,6 +72,10 @@ pub struct EdgePatch {
     pub start: Option<Point>,
     pub end: Option<Point>,
     pub curvature: Option<Curvature>,
+    /// Loop rotation / chord-orientation backup (see `Edge::angle`). Rarely set
+    /// by callers: the engine refreshes it from the geometry, except for a
+    /// CLOSED loop where an explicit value (e.g. v1 import) is kept.
+    pub angle: Option<f64>,
     pub stroke: Option<Stroke>,
     pub line_type: Option<LineType>,
     pub multiplicity: Option<Multiplicity>,
@@ -138,8 +142,24 @@ fn apply_edge_patch(edge: &mut Edge, patch: EdgePatch) {
     apply_patch_fields!(
         edge,
         patch,
-        [start, end, curvature, stroke, line_type, multiplicity, markers]
+        [start, end, curvature, angle, stroke, line_type, multiplicity, markers]
     );
+    // `angle` was applied above (so an explicit value lands first), then the
+    // refresh overrides it whenever the edge is OPEN — keeping it equal to the
+    // chord orientation. A CLOSED loop keeps whatever was set (patch or the last
+    // open value), which is the analytic continuation of the closing arc.
+    refresh_edge_angle(edge);
+}
+
+/// Maintains `Edge::angle`: OPEN edge → the chord orientation
+/// `atan2(end - start)` in degrees; CLOSED loop (coincident endpoints) → keep
+/// the current value (it is the loop rotation). See `Edge::angle`.
+fn refresh_edge_angle(edge: &mut Edge) {
+    let dx = edge.end.x - edge.start.x;
+    let dy = edge.end.y - edge.start.y;
+    if dx.hypot(dy) > 1e-6 {
+        edge.angle = dy.atan2(dx).to_degrees();
+    }
 }
 
 fn apply_text_patch(text: &mut Text, patch: TextPatch) {
@@ -882,18 +902,21 @@ impl Scene {
     /// Adds a straight edge between `start` and `end`; returns the new id.
     #[wasm_bindgen(js_name = createEdge)]
     pub fn create_edge(&mut self, start: Point, end: Point) -> String {
-        let edge = Edge {
+        let mut edge = Edge {
             common: empty_common(),
             start,
             end,
             // Default to a straight segment (Arc with zero sagitta). The user
             // edits this via the Curvature variant; Bezier is opt-in.
             curvature: Curvature::Arc { sagitta: 0.0 },
+            angle: 0.0,
             stroke: default_line_stroke(),
             line_type: LineType::Straight,
             multiplicity: Multiplicity::Single,
             markers: Vec::new(),
         };
+        // Seed the chord-orientation backup from the initial endpoints.
+        refresh_edge_angle(&mut edge);
         self.add_object(SceneObject::Edge(edge))
     }
 
@@ -914,10 +937,11 @@ impl Scene {
         start: Point,
         end: Point,
         curvature: Curvature,
+        angle: f64,
         line_type: LineType,
         offset: f64,
     ) -> crate::geometry::EdgePath {
-        crate::geometry::sample_edge_path(start, end, curvature, line_type, offset)
+        crate::geometry::sample_edge_path(start, end, curvature, angle, line_type, offset)
     }
 
     /// Samples the corrected BASELINE — the curve the decoration wraps around,
@@ -931,10 +955,11 @@ impl Scene {
         start: Point,
         end: Point,
         curvature: Curvature,
+        angle: f64,
         line_type: LineType,
         offset: f64,
     ) -> crate::geometry::EdgePolyline {
-        crate::geometry::sample_edge_baseline(start, end, curvature, line_type, offset)
+        crate::geometry::sample_edge_baseline(start, end, curvature, angle, line_type, offset)
     }
 }
 

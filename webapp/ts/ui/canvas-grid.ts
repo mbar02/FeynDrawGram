@@ -91,6 +91,7 @@ export class CanvasGrid {
     // both grids sit on top of the page so the page itself looks like a
     // clean rectangle below a ruled surface.
     this.pageRect = document.createElementNS(SVG_NS, "rect");
+    this.pageRect.id = "fdg-pageRect";
     this.pageRect.setAttribute("x", String(-PAGE_WIDTH / 2));
     this.pageRect.setAttribute("y", String(-PAGE_HEIGHT / 2));
     this.pageRect.setAttribute("width", String(PAGE_WIDTH));
@@ -142,9 +143,8 @@ export class CanvasGrid {
   private update(): void {
     const s = this.viewState.get();
 
-    // Per-element visibility: the page and the grid toggle independently,
-    // so we manage `display` on each rect rather than the host group.
-    this.pageRect.style.display = s.pagePreview ? "" : "none";
+    // Per-element visibility: implemented via CSS
+    this.svg.setAttribute("page-preview", s.pagePreview ? "true" : "false");
     const gridDisplay = s.gridVisible ? "" : "none";
     this.fineRect.style.display = gridDisplay;
     this.coarseRect.style.display = gridDisplay;

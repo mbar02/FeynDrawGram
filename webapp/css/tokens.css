@@ -61,6 +61,19 @@
 
   /* ---- Misc ------------------------------------------------------------- */
   --fdg-transition: 120ms ease;
+
+  /* ---- Icon palette (build/icons.mjs maps the SVG colors to these) ------- *
+   * Theme-INDEPENDENT accents: a single unified red/green, and the blues kept
+   * at their drawn values (owner spec). The grayscale ink of the icons instead
+   * maps to the themed text/border/surface tokens below, so the icons adapt to
+   * light/dark automatically. The lens keeps its translucency via the element's
+   * own fill-opacity. */
+  --fdg-ic-red:      #bf3f3f;
+  --fdg-ic-dark-red: #bf3f3f;
+  --fdg-ic-green:    #3fbf3f;
+  --fdg-ic-blue:     #3f7fbf;
+  --fdg-ic-info:     #0000ff;
+  --fdg-ic-lens:     #00bfff;
 }
 
 /* =============================================================================
@@ -130,4 +143,9 @@
     --fdg-color-active:        rgba(0, 0, 0, 0.08);
     --fdg-color-shadow:        rgba(0, 0, 0, 0.20);
   }
+}
+
+/* If page-preview is active, use pagecolor for the canvas                    */
+:root:has(.fdg-canvas__svg[page-preview="false"]) {
+  --fdg-color-canvas:          var(--fdg-color-page);
 }

@@ -18,13 +18,15 @@
  * ========================================================================== */
 
 import type { ObjectType, SchemaObject } from "./objects.js";
-import type { CurveMarker, Stroke } from "./values.js";
-import { rgba } from "./color.js";
+import type { CurveMarker } from "./values.js";
+import { BLACK, DEFAULT_STROKE, WAVE_PHASE_START, WHITE } from "./defaults.js";
 
 /** A named starting bundle of values for object type T. */
 export interface Preset<T extends ObjectType> {
   /** Label shown in the contextual preset menu. */
   label: string;
+  /** Icon name (ts/generated/icons.gen.ts) shown beside the label in the bar. */
+  icon?: string;
   /** Starting values; must be valid fields of T (checked at compile time). */
   values: Partial<SchemaObject<T>>;
 }
@@ -45,10 +47,11 @@ type ExactValues<T extends ObjectType, Actual> = {
   [K in keyof Actual]: K extends keyof SchemaObject<T> ? Actual[K] : never;
 };
 
-/** Applies ExactValues to every preset in a per-type list. */
+/** Applies ExactValues to every preset's `values`, preserving the other fields
+ *  (label, icon) so an excess/foreign field in `values` is still rejected. */
 type ExactPresetList<T extends ObjectType, L> = {
-  [I in keyof L]: L[I] extends { label: infer Lab; values: infer V }
-    ? { label: Lab; values: ExactValues<T, V> }
+  [I in keyof L]: L[I] extends { values: infer V }
+    ? Omit<L[I], "values"> & { values: ExactValues<T, V> }
     : L[I];
 };
 
@@ -78,19 +81,6 @@ export function definePresets<const P extends PresetMap>(
  * intentionally NOT touched — a preset changes the look, not the placement.
  * -------------------------------------------------------------------------- */
 
-/** Pure black and white, the conventional ink color for Feynman diagrams. */
-const BLACK = rgba(0, 0, 0);
-const WHITE = rgba(255,255,255);
-
-/** The shared default edge stroke: a solid 1.5 pt black line. */
-const STROKE_1_5: Stroke = {
-  kind: "line",
-  width: 1.5,
-  style: { kind: "solid" },
-  color: BLACK,
-  cap: "round",
-};
-
 /**
  * An arrowhead marker: a glyph shaped like the arrow, with NO outline and a
  * solid black fill, placed at `position`% along the edge and oriented to the
@@ -103,6 +93,8 @@ const arrowMarker = (position: number, angleOffset: number): CurveMarker => ({
   position,
   orientToTangent: true,
   angleOffset,
+  shiftX: 0,
+  shiftY: 0,
 });
 
 /* -------------------------------------------------------------------------- */
@@ -116,8 +108,9 @@ export const PRESETS = definePresets({
     // RENDERING is not implemented yet — see SESSION_SUMMARY.)
     {
       label: "Arrow",
+      icon: "line-arrow",
       values: {
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
         lineType: { kind: "straight" },
         multiplicity: { kind: "single" },
         markers: [arrowMarker(100, 0)],
@@ -125,8 +118,9 @@ export const PRESETS = definePresets({
     },
     {
       label: "Double arrow",
+      icon: "line-doublearrow",
       values: {
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
         lineType: { kind: "straight" },
         multiplicity: { kind: "single" },
         // One at the end (forward) and one at the start (flipped 180°).
@@ -135,8 +129,9 @@ export const PRESETS = definePresets({
     },
     {
       label: "Simple propagator",
+      icon: "line-simple",
       values: {
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
         lineType: { kind: "straight" },
         multiplicity: { kind: "single" },
         markers: [],
@@ -144,6 +139,7 @@ export const PRESETS = definePresets({
     },
     {
       label: "Higgs propagator",
+      icon: "line-higgs",
       values: {
         stroke: {
           kind: "line",
@@ -159,6 +155,7 @@ export const PRESETS = definePresets({
     },
     {
       label: "Ghost propagator",
+      icon: "line-ghost",
       values: {
         // Faddeev–Popov ghost: conventionally a DOTTED line.
         stroke: {
@@ -175,12 +172,13 @@ export const PRESETS = definePresets({
     },
     {
       label: "Photon propagator",
+      icon: "line-photon",
       values: {
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
         lineType: {
           kind: "wavy",
           amplitude: 3.5,
-          phaseStart: 180,
+          phaseStart: WAVE_PHASE_START,
           phaseEnd: 0,
           wavelength: 10,
         },
@@ -190,13 +188,14 @@ export const PRESETS = definePresets({
     },
     {
       label: "Gluon propagator",
+      icon: "line-gluon",
       values: {
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
         lineType: {
           kind: "springy",
           amplitudeX: 3.5,
           amplitudeY: 3.5,
-          phaseStart: 180,
+          phaseStart: WAVE_PHASE_START,
           phaseEnd: 0,
           wavelength: 10,
         },
@@ -206,8 +205,9 @@ export const PRESETS = definePresets({
     },
     {
       label: "Fermion propagator",
+      icon: "line-fermion",
       values: {
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
         lineType: { kind: "straight" },
         multiplicity: { kind: "single" },
         markers: [arrowMarker(50, 0)],
@@ -215,13 +215,14 @@ export const PRESETS = definePresets({
     },
     {
       label: "Graviton propagator",
+      icon: "line-graviton",
       values: {
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
         // A graviton is conventionally a DOUBLE wavy line.
         lineType: {
           kind: "wavy",
           amplitude: 1,
-          phaseStart: 180,
+          phaseStart: WAVE_PHASE_START,
           phaseEnd: 0,
           wavelength: 10,
         },
@@ -236,6 +237,7 @@ export const PRESETS = definePresets({
     // 1.5 pt black stroke and no fill. No preset for the arrow (owner spec).
     {
       label: "Small dot",
+      icon: "node-small-dot",
       values: {
         shape: { kind: "ellipse", rx: 2.5, ry: 2.5 },
         filling: { kind: "color", color: BLACK },
@@ -244,6 +246,7 @@ export const PRESETS = definePresets({
     },
     {
       label: "Big dot",
+      icon: "node-bit-dot",
       values: {
         shape: { kind: "ellipse", rx: 4, ry: 4 },
         filling: { kind: "color", color: BLACK },
@@ -252,42 +255,56 @@ export const PRESETS = definePresets({
     },
     {
       label: "Box",
+      icon: "node-box",
       values: {
         shape: { kind: "box", width: 7, height: 7 },
         filling: { kind: "color", color: WHITE },
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
       },
     },
     {
       label: "Cross",
+      icon: "node-cross",
       values: {
         shape: { kind: "cross", width: 7, height: 7 },
         filling: { kind: "none" },
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
       },
     },
     {
       label: "Circle x",
+      icon: "node-otimes",
       values: {
         shape: { kind: "otimes", width: 7, height: 7 },
         filling: { kind: "color", color: WHITE },
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
       },
     },
     {
       label: "Circle +",
+      icon: "node-oplus",
       values: {
         shape: { kind: "ocross", width: 7, height: 7 },
         filling: { kind: "color", color: WHITE },
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
+      },
+    },
+    {
+      label: "Circle dot",
+      icon: "node-odot",
+      values: {
+        shape: { kind: "odot", width: 7, height: 7 },
+        filling: { kind: "color", color: WHITE },
+        stroke: DEFAULT_STROKE,
       },
     },
     {
       label: "Box x",
+      icon: "node-box-x",
       values: {
         shape: { kind: "boxcross", width: 7, height: 7 },
         filling: { kind: "color", color: WHITE },
-        stroke: STROKE_1_5,
+        stroke: DEFAULT_STROKE,
       },
     },
   ],

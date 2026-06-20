@@ -47,6 +47,7 @@ import { createMarkersEditor } from "./composites/markers-editor.js";
 import { createEdgesEditor } from "./composites/edges-editor.js";
 import { createGlyphShapeEditor } from "./composites/glyph-shape-editor.js";
 import { createColorEditor } from "./composites/color-editor.js";
+import { iconSelect } from "./composites/icon-select.js";
 
 /**
  * Side-channel of context the panel passes to composite editors that need to
@@ -177,7 +178,11 @@ export class PropertyPanel {
 
     const ids = selection.map((o) => o.id);
     for (const field of fields) {
-      const value = sharedValue(selection, field.key);
+      const value = seedValue(
+        selection,
+        field,
+        sharedValue(selection, field.key),
+      );
       this.container.appendChild(
         this.renderRow(field, value, (v) =>
           this.model.applyProperty(ids, field.key, v),
@@ -238,43 +243,40 @@ export class PropertyPanel {
     label.className = "fdg-prop-row__label";
     label.textContent = "Preset";
 
-    const select = document.createElement("select");
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = "— apply preset… —";
-    select.appendChild(placeholder);
-    for (let i = 0; i < presets.length; i++) {
-      const opt = document.createElement("option");
-      opt.value = String(i);
-      opt.textContent = presets[i]!.label;
-      select.appendChild(opt);
-    }
+    // One-shot "apply preset" menu: each row is the preset's icon + label.
+    const options = presets.map((p, i) => ({
+      value: String(i),
+      label: p.label,
+      icon: p.icon,
+    }));
+    const dropdown = iconSelect(
+      options,
+      null,
+      (value) => {
+        const preset = presets[parseInt(value, 10)] ?? null;
+        if (preset === null) return;
+        const values = preset.values as Record<string, PropValue>;
 
-    select.addEventListener("change", () => {
-      const idx = select.value === "" ? -1 : parseInt(select.value, 10);
-      const preset = idx >= 0 ? (presets[idx] ?? null) : null;
-      select.selectedIndex = 0; // one-shot apply: snap back to the placeholder
-      if (preset === null) return;
-      const values = preset.values as Record<string, PropValue>;
+        // (a) the to-be-created object + its preview.
+        this.draft.applyValues(presetType, values);
 
-      // (a) the to-be-created object + its preview.
-      this.draft.applyValues(presetType, values);
-
-      // (b) existing objects of this type, if any are selected.
-      const sel = this.model.getSelection();
-      if (sel.length > 0 && sel.every((o) => o.type === presetType)) {
-        const ids = sel.map((o) => o.id);
-        for (const [k, v] of Object.entries(values)) {
-          this.model.applyProperty(ids, k, v);
+        // (b) existing objects of this type, if any are selected.
+        const sel = this.model.getSelection();
+        if (sel.length > 0 && sel.every((o) => o.type === presetType)) {
+          const ids = sel.map((o) => o.id);
+          for (const [k, v] of Object.entries(values)) {
+            this.model.applyProperty(ids, k, v);
+          }
         }
-      }
 
-      // Reflect the new draft in the creation-mode fields below.
-      this.render();
-    });
+        // Reflect the new draft in the creation-mode fields below.
+        this.render();
+      },
+      { placeholder: "— apply preset… —", oneShot: true },
+    );
 
     wrap.appendChild(label);
-    wrap.appendChild(select);
+    wrap.appendChild(dropdown.element);
     return wrap;
   }
 
@@ -473,6 +475,54 @@ function homogeneousType(selection: SelectedObject[]): ObjectType | null {
   if (selection.length === 0) return null;
   const t = selection[0]!.type;
   return selection.every((o) => o.type === t) ? t : null;
+}
+
+/** Composite field types that are tagged unions (carry a `kind` discriminant).
+ *  color/markers/edges are excluded: they have no `kind` to share. */
+const KINDED_COMPOSITE_TYPES: ReadonlySet<string> = new Set([
+  "stroke",
+  "filling",
+  "pattern",
+  "lineType",
+  "curvature",
+  "multiplicity",
+  "glyphShape",
+]);
+
+/**
+ * The value to SEED a field's editor with across a multi-selection. Usually just
+ * the shared value (or MIXED). But for a tagged-union COMPOSITE whose objects
+ * all share the same variant `kind` yet differ in that variant's parameters,
+ * `sharedValue` returns MIXED — and the editor would then fall back to its
+ * DEFAULT kind. That is the reported bug: a wavy-only (or gluon-only) selection
+ * showed the "straight" line editor, hiding the wavy/springy params so they
+ * couldn't be edited collectively. Here we detect a common `kind` and return a
+ * representative value (the first object's) so the variant's parameter rows
+ * render; any edit still commits the whole composite to the whole selection.
+ */
+export function seedValue(
+  selection: SelectedObject[],
+  field: KeyedField,
+  shared: CellValue,
+): CellValue {
+  if (shared !== MIXED) return shared;
+  if (!KINDED_COMPOSITE_TYPES.has(field.def.type)) return shared;
+
+  let kind: string | undefined;
+  let representative: PropValue | undefined;
+  for (const obj of selection) {
+    const v = obj.props[field.key];
+    if (v === undefined) continue;
+    if (typeof v !== "object" || v === null || !("kind" in v)) return shared;
+    const k = (v as { kind: string }).kind;
+    if (representative === undefined) {
+      representative = v;
+      kind = k;
+    } else if (k !== kind) {
+      return shared; // genuinely different variants -> keep MIXED (default seed)
+    }
+  }
+  return representative ?? shared;
 }
 
 /**

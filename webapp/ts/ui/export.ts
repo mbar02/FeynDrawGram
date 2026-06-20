@@ -22,6 +22,7 @@
  * ========================================================================== */
 
 import type { Scene } from "../generated/wasm/engine.js";
+import { APP_VERSION } from "../core/version.js";
 import { mapsToObjects } from "./svg-renderer.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -190,7 +191,9 @@ export function exportJson(scene: Scene): void {
   const objects = (Array.from(scene.listObjects()) as unknown[]).map((o) =>
     mapsToObjects(o),
   );
-  const doc = { format: "feyndrawgram", version: 1, objects };
+  // `version` is MAJOR.MINOR as a float (core/version.ts) — the loader and
+  // external consumers (e.g. Typst) compare it numerically.
+  const doc = { format: "feyndrawgram", version: APP_VERSION, objects };
   const blob = new Blob([JSON.stringify(doc, null, 2)], {
     type: "application/json",
   });

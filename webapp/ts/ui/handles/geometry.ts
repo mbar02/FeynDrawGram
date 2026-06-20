@@ -170,15 +170,19 @@ function computeEdgeHandles(
   const { sagitta } = curvature;
   const chord = Math.hypot(end.x - start.x, end.y - start.y);
 
-  // Full-circle case: endpoints coincide
+  // Full-circle case: endpoints coincide. The loop is oriented by `e.angle`:
+  // the center sits at start + r*(sin a, -cos a) (angle 0 = straight up), the
+  // far point (edge-mid handle) diametrically opposite — matching the renderer
+  // (curvatureSubpathD) and engine (BaseCurve::full_circle).
   if (chord < 1e-6) {
     const r = Math.abs(sagitta) > 0 ? Math.abs(sagitta) : CIRCLE_RADIUS;
-    const cx = start.x;
-    const cy = start.y - r; // center above the anchor point
+    const a = ((e.angle ?? 0) * Math.PI) / 180;
+    const ux = Math.sin(a);
+    const uy = -Math.cos(a);
     return [
       { kind: "edge-start", x: start.x, y: start.y },
-      { kind: "edge-mid", x: cx, y: cy - r }, // top of circle
-      { kind: "edge-arc-center", x: cx, y: cy },
+      { kind: "edge-mid", x: start.x + 2 * r * ux, y: start.y + 2 * r * uy },
+      { kind: "edge-arc-center", x: start.x + r * ux, y: start.y + r * uy },
     ];
   }
 
