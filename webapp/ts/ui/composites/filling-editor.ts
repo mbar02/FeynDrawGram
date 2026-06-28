@@ -48,7 +48,9 @@ function defaultFor(kind: Kind): Filling {
   }
 }
 
-export function createFillingEditor(initial: Filling): CompositeEditor<Filling> {
+export function createFillingEditor(
+  initial: Filling,
+): CompositeEditor<Filling> {
   const root = compositeContainer();
   let current: Filling = initial;
   let listener: ((v: Filling) => void) | null = null;

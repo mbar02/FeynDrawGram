@@ -25,8 +25,9 @@
 
 import type { Point } from "../core/geometry.js";
 import type { ToolId } from "../types.js";
-import type { Scene } from "../generated/wasm/engine.js";
-import { computeSnap, type SnapStore } from "./snap/index.js";
+import type { Scene, SceneObject } from "../generated/wasm/engine.js";
+import { computeSnap, type SnapStore, type SnapContext } from "./snap/index.js";
+import { buildObjectsPreview } from "./svg-renderer.js";
 import type { ViewState } from "./view-state.js";
 
 /* -------------------------------------------------------------------------- */
@@ -59,7 +60,7 @@ export interface ToolHandler {
   onPointerUp?(p: Point, ev: PointerEvent): void;
   /** The active pointer was cancelled by the browser/OS (no pointerup will
    *  come) — e.g. a macOS Control+click that fires a contextmenu, or capture
-   *  lost. Handlers should abort any in-progress gesture and clean up ghosts. */
+   *  lost. Handlers should abort any in-progress gesture and clear ghosts. */
   onPointerCancel?(): void;
   onKey?(ev: KeyboardEvent): boolean;
   onDeactivate?(): void;
@@ -78,16 +79,29 @@ export class CanvasInput {
   private active: ToolHandler | null = null;
   private readonly handlers = new Map<ToolId, ToolHandler>();
 
+  /** Active paste placement: ghost objects following the cursor until a click
+   *  drops them into the scene (one undoable addObjects). null when idle. */
+  private placement: {
+    objects: SceneObject[];
+    anchor: Point;
+    ghostEl: SVGGElement;
+  } | null = null;
+  /** Last snapped pointer (scene coords), to seed the cursor ghost. */
+  private lastPointer: Point | null = null;
+
   constructor(
     private readonly svg: SVGSVGElement,
     public readonly scene: Scene,
     public readonly ghost: SVGGElement,
-    /** The transformed scene group used as the reference for client→scene math. */
+    /** The scene group used as reference for client→scene math. */
     private readonly sceneGroup: SVGGElement,
     /** Editor view state, read by the snap engine on every pointer event. */
     private readonly viewState: ViewState,
     /** Live snap-target store (kept in sync with the scene by itself). */
     private readonly snapStore: SnapStore,
+    /** Per-drag snap context: what the active drag suppresses from snapping
+     *  (set by the drag handlers; empty when idle). */
+    private readonly snapContext: SnapContext,
   ) {
     this.svg.addEventListener("pointerdown", this.handlePointerDown);
     this.svg.addEventListener("pointermove", this.handlePointerMove);
@@ -112,34 +126,98 @@ export class CanvasInput {
     this.active?.onActivate?.();
   }
 
-  /* -------- DOM listeners -------------------------------------------------- */
+  /* -------- DOM listeners ------------------------------------------------- */
 
   private handlePointerDown = (ev: PointerEvent): void => {
-    if (!this.active?.onPointerDown) return;
-    this.active.onPointerDown(this.toScene(ev), ev);
+    // During paste placement, swallow the press — the matching release drops
+    // the pasted objects, so the active tool never starts a drag from it.
+    if (this.placement !== null) return;
+    this.active?.onPointerDown?.(this.toScene(ev), ev);
   };
 
   private handlePointerMove = (ev: PointerEvent): void => {
-    if (!this.active?.onPointerMove) return;
-    this.active.onPointerMove(this.toScene(ev), ev);
+    const p = this.toScene(ev);
+    this.lastPointer = p;
+    if (this.placement !== null) {
+      this.moveGhost(p);
+      return;
+    }
+    this.active?.onPointerMove?.(p, ev);
   };
 
   private handlePointerUp = (ev: PointerEvent): void => {
-    if (!this.active?.onPointerUp) return;
-    this.active.onPointerUp(this.toScene(ev), ev);
+    if (this.placement !== null) {
+      this.commitPlacement(this.toScene(ev));
+      return;
+    }
+    this.active?.onPointerUp?.(this.toScene(ev), ev);
   };
 
   private handlePointerCancel = (): void => {
+    if (this.placement !== null) {
+      this.cancelPlacement();
+      return;
+    }
     this.active?.onPointerCancel?.();
   };
 
   private handleKey = (ev: KeyboardEvent): void => {
+    // Escape cancels an in-progress paste placement (before any tool sees it).
+    if (this.placement !== null && ev.key === "Escape") {
+      this.cancelPlacement();
+      ev.preventDefault();
+      return;
+    }
     if (!this.active?.onKey) return;
     // Don't steal keystrokes when the user is typing into an input/textarea.
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (this.active.onKey(ev)) ev.preventDefault();
   };
+
+  /* -------- paste placement ----------------------------------------------- */
+
+  /** Begins a paste: the prepared objects become a ghost that follows the
+   *  cursor; the next click drops them into the scene (selected). Escape
+   *  cancels. Snap applies to the cursor, so the drop snaps to existing
+   *  geometry (the pasted objects aren't in the store yet — no self-snap). */
+  beginPastePlacement(objects: SceneObject[]): void {
+    this.cancelPlacement();
+    if (objects.length === 0) return;
+    const ghostEl = buildObjectsPreview(objects, this.scene);
+    ghostEl.setAttribute("opacity", "0.6");
+    this.ghost.appendChild(ghostEl);
+    this.placement = { objects, anchor: anchorOf(objects), ghostEl };
+    if (this.lastPointer !== null) this.moveGhost(this.lastPointer);
+  }
+
+  private moveGhost(cursor: Point): void {
+    if (this.placement === null) return;
+    const { anchor, ghostEl } = this.placement;
+    ghostEl.setAttribute(
+      "transform",
+      `translate(${cursor.x - anchor.x},${cursor.y - anchor.y})`,
+    );
+  }
+
+  private commitPlacement(cursor: Point): void {
+    if (this.placement === null) return;
+    const { objects, anchor, ghostEl } = this.placement;
+    const dx = cursor.x - anchor.x;
+    const dy = cursor.y - anchor.y;
+    const ids = this.scene.addObjects(
+      objects.map((o) => translateObject(o, dx, dy)),
+    );
+    ghostEl.remove();
+    this.placement = null;
+    this.scene.setSelection(ids);
+  }
+
+  private cancelPlacement(): void {
+    if (this.placement === null) return;
+    this.placement.ghostEl.remove();
+    this.placement = null;
+  }
 
   /**
    * Converts client coordinates (screen px) into the SCENE coordinate space,
@@ -154,7 +232,10 @@ export class CanvasInput {
   private toScene(ev: PointerEvent): Point {
     const raw = this.clientToScene(ev.clientX, ev.clientY);
     if (ev.altKey) return raw;
-    const snapped = computeSnap(raw, this.viewState.get(), this.snapStore);
+    const snapped = computeSnap(raw, this.viewState.get(), this.snapStore, {
+      exclude: this.snapContext.exclude,
+      extraPoints: this.snapContext.extraPoints,
+    });
     return snapped.snapped ? snapped.point : raw;
   }
 
@@ -168,4 +249,47 @@ export class CanvasInput {
     const local = pt.matrixTransform(ctm.inverse());
     return { x: local.x, y: local.y };
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Paste-placement helpers                                                    */
+/* -------------------------------------------------------------------------- */
+
+/** Centroid of the objects' primary points — the grab handle that follows the
+ *  cursor during placement. Paths have no own point (their edges carry it). */
+function anchorOf(objects: readonly SceneObject[]): Point {
+  let sx = 0;
+  let sy = 0;
+  let n = 0;
+  for (const o of objects) {
+    if (o.type === "node") {
+      sx += o.center.x;
+      sy += o.center.y;
+      n++;
+    } else if (o.type === "edge") {
+      sx += (o.start.x + o.end.x) / 2;
+      sy += (o.start.y + o.end.y) / 2;
+      n++;
+    } else if (o.type === "text") {
+      sx += o.position.x;
+      sy += o.position.y;
+      n++;
+    }
+  }
+  return n > 0 ? { x: sx / n, y: sy / n } : { x: 0, y: 0 };
+}
+
+/** A copy of `o` translated by (dx, dy). Paths pass through unchanged — they
+ *  carry no own coordinates (their member edges, also translated, do). */
+function translateObject(o: SceneObject, dx: number, dy: number): SceneObject {
+  const c = structuredClone(o);
+  if (c.type === "node") {
+    c.center = { x: c.center.x + dx, y: c.center.y + dy };
+  } else if (c.type === "edge") {
+    c.start = { x: c.start.x + dx, y: c.start.y + dy };
+    c.end = { x: c.end.x + dx, y: c.end.y + dy };
+  } else if (c.type === "text") {
+    c.position = { x: c.position.x + dx, y: c.position.y + dy };
+  }
+  return c;
 }

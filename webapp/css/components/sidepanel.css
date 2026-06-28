@@ -356,6 +356,9 @@
 }
 
 .fdg-color-eyedropper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fdg-space-1);
   padding: var(--fdg-space-1) var(--fdg-space-2);
   font: inherit;
   color: var(--fdg-color-text);
@@ -363,6 +366,16 @@
   border: 1px solid var(--fdg-color-border);
   border-radius: var(--fdg-radius-sm);
   cursor: pointer;
+}
+.fdg-color-eyedropper__icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+.fdg-color-eyedropper__icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* Mixed-value state: a shared flat control whose objects disagree shows "empty". */
@@ -527,6 +540,33 @@
 #fdg-view-options input[type="checkbox"],
 #fdg-view-options input[type="radio"] {
   width: auto;
+}
+
+/* Page-size <select>, styled like the number inputs above. */
+#fdg-view-options select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+/* Custom page size: two stacked-label number fields side by side. */
+.fdg-view-options__page-custom {
+  display: flex;
+  gap: var(--fdg-space-2);
+  margin-top: var(--fdg-space-1);
+}
+.fdg-view-options__page-field {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
 }
 
 .fdg-view-options__group-title {

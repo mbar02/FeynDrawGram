@@ -145,7 +145,7 @@ export class CanvasViewport {
   }
 
   /* ------------------------------------------------------------------------ */
-  /* View-menu commands (all anchored to the USABLE canvas centre)             */
+  /* View-menu commands (all anchored to the USABLE canvas centre)            */
   /* ------------------------------------------------------------------------ */
 
   /**
@@ -187,7 +187,7 @@ export class CanvasViewport {
     this.zoomAt(state, clampZoom(zoom) / state.zoom, u.cx, u.cy);
   }
 
-  /** Multiplies the zoom by `factor` (e.g. 1.1), anchored at the usable centre. */
+  /** Multiplies zoom by `factor` (e.g. 1.1), anchored at usable centre. */
   zoomBy(factor: number, obstruction?: HTMLElement): void {
     const u = this.usableMetrics(obstruction);
     if (!u) return;
@@ -253,7 +253,7 @@ export class CanvasViewport {
   }
 
   /* ------------------------------------------------------------------------ */
-  /* Event handlers                                                            */
+  /* Event handlers                                                           */
   /* ------------------------------------------------------------------------ */
 
   /**
@@ -350,7 +350,7 @@ export class CanvasViewport {
   }
 
   /* ------------------------------------------------------------------------ */
-  /* Math                                                                      */
+  /* Math                                                                     */
   /* ------------------------------------------------------------------------ */
 
   /**
@@ -414,7 +414,7 @@ export class CanvasViewport {
     return { x: local.x, y: local.y };
   }
 
-  /** Writes the current zoom/pan as a single transform on every managed group. */
+  /** Writes zoom/pan as a single transform on every managed group. */
   private applyTransform(s: ViewStateData): void {
     // Order matters: scale FIRST, then translate, gives the conventional
     // "pan is in scene units" behavior — moving by 1 in pan corresponds to
@@ -425,7 +425,7 @@ export class CanvasViewport {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                     */
+/* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
 function preventDefaultIfMiddle(ev: MouseEvent): void {

@@ -32,7 +32,7 @@ export function compositeRow(label: string, control: HTMLElement): HTMLElement {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tiny typed input factories                                                  */
+/* Tiny typed input factories                                                 */
 /* -------------------------------------------------------------------------- */
 
 /**

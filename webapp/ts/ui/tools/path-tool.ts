@@ -91,7 +91,7 @@ export class PathTool implements ToolHandler {
     this.cancel();
   }
 
-  /* -------- internals ------------------------------------------------------ */
+  /* -------- internals ----------------------------------------------------- */
 
   /**
    * Resolves the SVG element under the pointer event to a scene Edge, via
@@ -244,6 +244,6 @@ export function buildPathFromSelectedEdges(
     filling: { kind: "color", color: { r: 200, g: 230, b: 255, a: 0.5 } },
   };
   // Default stacking: insert just BELOW the lowest of the outline edges, so
-  // the fill sits behind the lines — one undoable command, no follow-up reorder.
+  // the fill sits behind the lines — one command, no follow-up reorder.
   return scene.addObjectAt(path, indexBelowLowest(scene, edgeIds));
 }

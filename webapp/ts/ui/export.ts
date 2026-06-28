@@ -12,9 +12,9 @@
  *   - PNG  : rasterize that SVG to a canvas (text REMOVED — owner spec: the
  *            content is raw Typst/LaTeX source, which shouldn't be baked into a
  *            raster).
- *   - PDF  : print the SVG via the browser (open a print window, `@page` sized
- *            to the diagram, `window.print()`), so the user picks "Save as PDF".
- *            Vector and dependency-free.
+ *   - PDF  : print the SVG via the browser (open a print window, `@page`
+ *            sized to the diagram, `window.print()`), so the user picks
+ *            "Save as PDF". Vector and dependency-free.
  *   - JSON : the scene model (objects) as a project file.
  *
  * Scene units are points (the A4 page is 595×842 = A4 at 72 dpi), so 1 unit =
@@ -71,8 +71,11 @@ function buildExportSvg(
   const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
   svg.setAttribute("xmlns", SVG_NS);
   svg.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
-  svg.setAttribute("width", String(width));
-  svg.setAttribute("height", String(height));
+  // Scene units ARE points (the A4 page is 595×842 pt), so declare the
+  // physical size in `pt`. Without a unit suffix SVG consumers read the
+  // numbers as px (1/96") and the figure comes out ~25% too small.
+  svg.setAttribute("width", `${width}pt`);
+  svg.setAttribute("height", `${height}pt`);
   svg.appendChild(content);
   return { svg, width, height };
 }
@@ -114,7 +117,8 @@ export async function exportPng(sceneGroup: SVGGElement): Promise<boolean> {
 
 async function rasterize(out: ExportSvg, scale: number): Promise<Blob> {
   const url =
-    "data:image/svg+xml;charset=utf-8," + encodeURIComponent(serialize(out.svg));
+    "data:image/svg+xml;charset=utf-8," +
+    encodeURIComponent(serialize(out.svg));
   const img = new Image();
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
@@ -181,7 +185,12 @@ function printHtml(svg: string, width: number, height: number): string {
 </style>
 </head>
 <body>${svg}
-<script>window.addEventListener("load", function () { window.focus(); window.print(); });<\/script>
+<script>
+window.addEventListener("load", function () {
+  window.focus();
+  window.print();
+});
+<\/script>
 </body>
 </html>`;
 }

@@ -58,53 +58,174 @@ export const MENUS = [
   {
     label: "File",
     items: [
-      { label: "New", action: "file.new", shortcut: "Ctrl+N", icon: "file-plus" },
-      { label: "Open", action: "file.open", shortcut: "Ctrl+O", icon: "file-open" },
-      { label: "Save", action: "file.save", shortcut: "Ctrl+S", icon: "file-save" },
+      {
+        label:    "New",
+        action:   "file.new",
+        shortcut: "Ctrl+N",
+        icon:     "file-plus",
+      },
+      {
+        label:    "Open",
+        action:   "file.open",
+        shortcut: "Ctrl+O",
+        icon:     "file-open",
+      },
+      {
+        label:    "Save",
+        action:   "file.save",
+        shortcut: "Ctrl+S",
+        icon:     "file-save",
+      },
       { separator: true },
-      { label: "SVG Image", action: "export.svg", icon: "export-svg" },
-      { label: "PNG Image", action: "export.png", icon: "export-png" },
-      { label: "PDF (Print)", action: "export.pdf", icon: "export-pdf" },
+      {
+        label:  "SVG Image",
+        action: "export.svg",
+        icon:   "export-svg",
+      },
+      {
+        label:  "PNG Image",
+        action: "export.png",
+        icon:   "export-png",
+      },
+      {
+        label:  "PDF (Print)",
+        action: "export.pdf",
+        icon:   "export-pdf",
+      },
       { separator: true },
       // Not direct code exports: these open a window explaining how to include
       // the exported figure in LaTeX / Typst.
-      { label: "Use in Typst", action: "export.cetz", icon: "use-typst" },
-      { label: "Use in LaTeX", action: "export.tikz", icon: "use-latex" },
+      {
+        label:  "Use in Typst",
+        action: "export.cetz",
+        icon:   "use-typst",
+      },
+      {
+        label:  "Use in LaTeX",
+        action: "export.tikz",
+        icon:   "use-latex",
+      },
     ],
   },
   {
     label: "Edit",
     items: [
-      { label: "Undo", action: "edit.undo", shortcut: "Ctrl+Z", icon: "undo" },
-      { label: "Redo", action: "edit.redo", shortcut: "Ctrl+Shift+Z", icon: "redo" },
+      {
+        label:    "Undo",
+        action:   "edit.undo",
+        shortcut: "Ctrl+Z",
+        icon:     "undo",
+      },
+      {
+        label:    "Redo",
+        action:   "edit.redo",
+        shortcut: "Ctrl+Shift+Z",
+        icon:     "redo",
+      },
       { separator: true },
-      { label: "Delete Selection", action: "edit.deleteSelection", shortcut: "Delete", icon: "delete" },
+      {
+        label:    "Cut",
+        action:   "edit.cut",
+        shortcut: "Ctrl+X",
+        icon:     "edit-cut",
+      },
+      {
+        label:    "Copy",
+        action:   "edit.copy",
+        shortcut: "Ctrl+C",
+        icon:     "edit-copy",
+      },
+      {
+        label:    "Paste",
+        action:   "edit.paste",
+        shortcut: "Ctrl+V",
+        icon:     "edit-paste",
+      },
+      { separator: true },
+      {
+        label:    "Delete Selection",
+        action:   "edit.deleteSelection",
+        shortcut: "Delete",
+        icon:     "delete",
+      },
     ],
   },
   {
     label: "View",
     items: [
-      { label: "Center page", action: "view.centerpage", shortcut: "Alt+c", icon: "view-center" },
+      {
+        label:    "Center page",
+        action:   "view.centerpage",
+        shortcut: "Alt+c",
+        icon:     "view-center",
+      },
       { separator: true },
-      { label: "Reset zoom", action: "view.resetzoom", icon: "view-zoomreset" },
-      { label: "Zoom: 100%", action: "view.zoom100", shortcut: "Alt+r", icon: "view-zoom100" },
-      { label: "Zoom: +10%", action: "view.zoom10p", shortcut: "Alt+i", icon: "view-zoom10p" },
-      { label: "Zoom: -10%", action: "view.zoom10m", shortcut: "Alt+o", icon: "view-zoom10m" },
+      {
+        label:  "Reset zoom",
+        action: "view.resetzoom",
+        icon:   "view-zoomreset",
+      },
+      {
+        label:    "Zoom: 100%",
+        action:   "view.zoom100",
+        shortcut: "Alt+r",
+        icon:     "view-zoom100",
+      },
+      {
+        label:    "Zoom: +10%",
+        action:   "view.zoom10p",
+        shortcut: "Alt+i",
+        icon:     "view-zoom10p",
+      },
+      {
+        label:    "Zoom: -10%",
+        action:   "view.zoom10m",
+        shortcut: "Alt+o",
+        icon:     "view-zoom10m",
+      },
     ],
   },
   {
     label: "Theme",
     items: [
-      { label: "Light", action: "settings.setTheme", value: "light", group: "theme", icon: "theme-light" },
-      { label: "Dark", action: "settings.setTheme", value: "dark", group: "theme", icon: "theme-dark" },
-      { label: "System", action: "settings.setTheme", value: "system", group: "theme", checked: true, icon: "theme-system" },
+      {
+        label:  "Light",
+        action: "settings.setTheme",
+        value:  "light",
+        group:  "theme",
+        icon:   "theme-light",
+      },
+      {
+        label:  "Dark",
+        action: "settings.setTheme",
+        value:  "dark",
+        group:  "theme",
+        icon:   "theme-dark",
+      },
+      {
+        label:   "System",
+        action:  "settings.setTheme",
+        value:   "system",
+        group:   "theme",
+        checked: true,
+        icon:    "theme-system",
+      },
     ],
   },
   {
     label: "Help",
     items: [
-      { label: "Documentation", action: "help.docs", icon: "docs" },
-      { label: "About", action: "help.about", icon: "info" },
+      {
+        label:    "Documentation",
+        shortcut: "F1",
+        action:   "help.docs",
+        icon:     "docs"
+      },
+      {
+        label:    "About",
+        action:   "help.about",
+        icon:     "info"
+      },
     ],
   },
 ] as const satisfies readonly MenuGroup[];

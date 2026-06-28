@@ -26,10 +26,22 @@ import {
 type Kind = GlyphShape["kind"];
 
 /** Variants that carry `width` / `height` (all except ellipse). */
-const WH_KINDS = ["box", "cross", "otimes", "ocross", "odot", "boxcross", "arrow"] as const;
+const WH_KINDS = [
+  "box",
+  "cross",
+  "otimes",
+  "ocross",
+  "odot",
+  "boxcross",
+  "arrow",
+] as const;
 type WhKind = (typeof WH_KINDS)[number];
 
-const KIND_OPTIONS: ReadonlyArray<{ value: Kind; label: string; icon: string }> = [
+const KIND_OPTIONS: ReadonlyArray<{
+  value: Kind;
+  label: string;
+  icon: string;
+}> = [
   { value: "ellipse", label: "Ellipse", icon: "node-small-dot" },
   { value: "box", label: "Box", icon: "node-box" },
   { value: "cross", label: "Cross", icon: "node-cross" },
@@ -47,6 +59,9 @@ const KIND_OPTIONS: ReadonlyArray<{ value: Kind; label: string; icon: string }> 
  * swap doesn't visually jump the size.
  */
 function defaultFor(kind: Kind, prev?: GlyphShape): GlyphShape {
+  // The arrow has a fixed, meaningful aspect ratio (an arrowhead), so it
+  // always defaults to 12×8 pt rather than inheriting another shape's extents.
+  if (kind === "arrow") return { kind: "arrow", width: 12, height: 8 };
   if (kind === "ellipse") {
     if (prev && prev.kind !== "ellipse") {
       return { kind: "ellipse", rx: prev.width / 2, ry: prev.height / 2 };

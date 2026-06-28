@@ -29,31 +29,60 @@ import {
   ARC_STRAIGHT_RATIO,
 } from "./geometry.js";
 import { nodeLocalAngle, type HandleKind } from "./types.js";
+import type { SnapContext, SnapExtraPoint } from "../snap/index.js";
+
+/** The dragged object's FIXED handles (the ones that DON'T move for this drag
+ *  kind), as snap points. They are re-added even though the object is otherwise
+ *  suppressed from snapping, so e.g. dragging `start` can still snap to the
+ *  fixed `end`, or a node's resize handle to the fixed center. */
+function fixedHandlesFor(
+  kind: HandleKind,
+  snap: SceneObject,
+): SnapExtraPoint[] {
+  if (snap.type === "edge") {
+    const out: SnapExtraPoint[] = [];
+    if (kind !== "edge-start" && kind !== "edge-tan-start") {
+      out.push({ point: snap.start });
+    }
+    if (kind !== "edge-end" && kind !== "edge-tan-end") {
+      out.push({ point: snap.end });
+    }
+    return out;
+  }
+  // Node resize/rotate handles keep the center fixed; `node-center` moves the
+  // whole node and `text-origin` moves the text — nothing of theirs is fixed.
+  if (snap.type === "node" && kind !== "node-center") {
+    return [{ point: snap.center }];
+  }
+  return [];
+}
 
 /* -------------------------------------------------------------------------- */
-/* Constants                                                                   */
+/* Constants                                                                  */
 /* -------------------------------------------------------------------------- */
 
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
 
-/** Endpoints closer than this (scene units) are treated as coincident → circle. */
+/** Endpoints closer than this (scene units) count as coincident → circle. */
 const COINCIDENT_THRESHOLD = 2;
 
 /** Bezier tangent length below this fraction of chord → convert to straight. */
 const BEZIER_STRAIGHT_RATIO = 0.03;
 
-/** Bezier tangent angle within this many degrees of the chord → convert to straight. */
+/** Bezier tangent within this many degrees of the chord → straight. */
 const BEZIER_ANGLE_DEG = 5;
 
 /* -------------------------------------------------------------------------- */
-/* Geometry helpers                                                            */
+/* Geometry helpers                                                           */
 /* -------------------------------------------------------------------------- */
 
-const dot = (ax: number, ay: number, bx: number, by: number) => ax * bx + ay * by;
+const dot = (ax: number, ay: number, bx: number, by: number) =>
+  ax * bx + ay * by;
 
 /** Signed 2-D cross product (ax*by − ay*bx). */
-const cross2d = (ax: number, ay: number, bx: number, by: number) => ax * by - ay * bx;
+const cross2d = (ax: number, ay: number, bx: number, by: number) =>
+  ax * by - ay * bx;
 
 /** Snaps an angle in degrees to the nearest multiple of 45°. */
 function snapTo45(deg: number): number {
@@ -68,7 +97,8 @@ function loopAngleToCursor(
   cursor: { x: number; y: number },
   snap: boolean,
 ): number {
-  const deg = Math.atan2(cursor.x - anchor.x, -(cursor.y - anchor.y)) * RAD_TO_DEG;
+  const deg =
+    Math.atan2(cursor.x - anchor.x, -(cursor.y - anchor.y)) * RAD_TO_DEG;
   return snap ? snapTo45(deg) : deg;
 }
 
@@ -111,7 +141,7 @@ function signedAngleDelta(from: number, to: number): number {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Internal types                                                              */
+/* Internal types                                                             */
 /* -------------------------------------------------------------------------- */
 
 type NodeObj = Extract<SceneObject, { type: "node" }>;
@@ -133,13 +163,18 @@ interface DragState {
 }
 
 /* -------------------------------------------------------------------------- */
-/* HandleDragController                                                        */
+/* HandleDragController                                                       */
 /* -------------------------------------------------------------------------- */
 
 export class HandleDragController {
   private drag: DragState | null = null;
 
-  constructor(private readonly scene: Scene) {}
+  constructor(
+    private readonly scene: Scene,
+    /** Set on drag start so the dragged object doesn't snap to itself; its
+     *  fixed handles stay snappable (see fixedHandlesFor). */
+    private readonly snapContext: SnapContext,
+  ) {}
 
   isDragging(): boolean {
     return this.drag !== null;
@@ -191,7 +226,8 @@ export class HandleDragController {
         Math.abs(snapshot.curvature.sagitta) < ARC_STRAIGHT_RATIO * chord;
       if (isStraight) {
         effectiveSnapshot = this.convertEdgeToBezier(objectId, snapshot);
-        effectiveKind = kind === "edge-start" ? "edge-tan-start" : "edge-tan-end";
+        effectiveKind =
+          kind === "edge-start" ? "edge-tan-start" : "edge-tan-end";
       }
     }
 
@@ -200,7 +236,8 @@ export class HandleDragController {
     let axisWorldDir: { x: number; y: number } | undefined;
     const localAngle = nodeLocalAngle(effectiveKind);
     if (localAngle !== null && effectiveSnapshot.type === "node") {
-      const totalAngle = (effectiveSnapshot.direction + localAngle) * DEG_TO_RAD;
+      const totalAngle =
+        (effectiveSnapshot.direction + localAngle) * DEG_TO_RAD;
       axisWorldDir = { x: Math.cos(totalAngle), y: Math.sin(totalAngle) };
     }
 
@@ -213,6 +250,13 @@ export class HandleDragController {
       ...(axisWorldDir !== undefined ? { axisWorldDir } : {}),
     };
     this.scene.beginGesture();
+    // Suppress this object's own snap targets for the drag, but keep its FIXED
+    // handles snappable (e.g. dragging `start` can still snap to the fixed
+    // `end`). Owner spec: snap only to handles that don't move during the drag.
+    this.snapContext.beginDrag(
+      [objectId],
+      fixedHandlesFor(effectiveKind, effectiveSnapshot),
+    );
     return true;
   }
 
@@ -227,6 +271,7 @@ export class HandleDragController {
   commitDrag(): void {
     if (!this.drag) return;
     this.drag = null;
+    this.snapContext.clear();
     this.scene.endGesture();
   }
 
@@ -234,6 +279,7 @@ export class HandleDragController {
   cancelDrag(): void {
     if (!this.drag) return;
     this.drag = null;
+    this.snapContext.clear();
     this.scene.endGesture();
   }
 
@@ -262,14 +308,20 @@ export class HandleDragController {
       case "node-axis-py":
       case "node-axis-ny": {
         const la = nodeLocalAngle(kind)!;
-        if (snap.type === "node") this.dragNodeAxis(id, snap, cursor, la, ev, axisWorldDir);
+        if (snap.type === "node") {
+          this.dragNodeAxis(id, snap, cursor, la, ev, axisWorldDir);
+        }
         break;
       }
       case "edge-start":
-        if (snap.type === "edge") this.dragEdgeEndpoint(id, snap, cursor, ev, "start");
+        if (snap.type === "edge") {
+          this.dragEdgeEndpoint(id, snap, cursor, ev, "start");
+        }
         break;
       case "edge-end":
-        if (snap.type === "edge") this.dragEdgeEndpoint(id, snap, cursor, ev, "end");
+        if (snap.type === "edge") {
+          this.dragEdgeEndpoint(id, snap, cursor, ev, "end");
+        }
         break;
       case "edge-mid":
         if (snap.type === "edge") this.dragEdgeMid(id, snap, cursor, ev);
@@ -278,7 +330,9 @@ export class HandleDragController {
         if (snap.type === "edge") this.dragArcCenter(id, snap, cursor, ev);
         break;
       case "edge-tan-start":
-        if (snap.type === "edge") this.dragTangent(id, snap, cursor, ev, "start");
+        if (snap.type === "edge") {
+          this.dragTangent(id, snap, cursor, ev, "start");
+        }
         break;
       case "edge-tan-end":
         if (snap.type === "edge") this.dragTangent(id, snap, cursor, ev, "end");
@@ -374,7 +428,9 @@ export class HandleDragController {
       }
     } else {
       // Normal: cursor determines both direction and dimension simultaneously
-      const newDir = normalizeDeg(Math.atan2(vy, vx) * RAD_TO_DEG - localAngleDeg);
+      const newDir = normalizeDeg(
+        Math.atan2(vy, vx) * RAD_TO_DEG - localAngleDeg,
+      );
       const halfDim = Math.max(MIN_DIM, r);
       this.scene.updateNode(id, {
         direction: newDir,
@@ -420,7 +476,10 @@ export class HandleDragController {
 
     // Arc/straight mode
     const sagitta = snap.curvature.sagitta;
-    const initChord = Math.hypot(snap.end.x - snap.start.x, snap.end.y - snap.start.y);
+    const initChord = Math.hypot(
+      snap.end.x - snap.start.x,
+      snap.end.y - snap.start.y,
+    );
     const isStraight = Math.abs(sagitta) < ARC_STRAIGHT_RATIO * initChord;
 
     if (isStraight) {
@@ -479,7 +538,7 @@ export class HandleDragController {
   }
 
   /**
-   * Shift+drag endpoint in arc mode: keep the supporting CIRCLE (center + radius)
+   * Shift+drag endpoint (arc mode): keep the supporting CIRCLE (center+radius)
    * FIXED and SLIDE the dragged endpoint along it to the (snapped) cursor's
    * direction; the other endpoint stays put. This changes the arc's central
    * angle — i.e. opens/closes the arc — exactly the owner's "modify the arc's
@@ -544,7 +603,8 @@ export class HandleDragController {
     // normalized to (0, 2π]. Arc midpoint = circle point halfway along it.
     const aS = Math.atan2(ns.y - center.y, ns.x - center.x);
     const aE = Math.atan2(ne.y - center.y, ne.x - center.x);
-    let span = (((sigma * (aE - aS)) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    let span =
+      (((sigma * (aE - aS)) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     if (span < 1e-9) span = 2 * Math.PI;
     const aMidNew = aS + sigma * (span / 2);
     const arcMidNew = {
@@ -554,9 +614,17 @@ export class HandleDragController {
     const newSag = sagittaFromArcMid(ns, ne, arcMidNew);
 
     if (Math.abs(newSag) < ARC_STRAIGHT_RATIO * newChord) {
-      this.scene.updateEdge(id, { start: ns, end: ne, curvature: { kind: "arc", sagitta: 0 } });
+      this.scene.updateEdge(id, {
+        start: ns,
+        end: ne,
+        curvature: { kind: "arc", sagitta: 0 },
+      });
     } else {
-      this.scene.updateEdge(id, { start: ns, end: ne, curvature: { kind: "arc", sagitta: newSag } });
+      this.scene.updateEdge(id, {
+        start: ns,
+        end: ne,
+        curvature: { kind: "arc", sagitta: newSag },
+      });
     }
   }
 
@@ -579,7 +647,7 @@ export class HandleDragController {
     // the loop — the analytic continuation of the open-arc midpoint handle. The
     // anchor (start) stays fixed; the far point follows the cursor, so the
     // radius is half the anchor->cursor distance and the loop angle is the
-    // direction of that vector (loop dir = (sin a, -cos a) => a = atan2(dx,-dy)).
+    // direction of that vector (loop dir (sin a,-cos a) => a=atan2(dx,-dy)).
     if (chord < 1e-6) {
       if (ev.altKey) {
         // Alt: pure ROTATE around the anchor, keeping the radius.
@@ -614,11 +682,19 @@ export class HandleDragController {
     } else if (ev.shiftKey) {
       // Keep center, rotate both endpoints (tangential movement only)
       const aMid = arcMidpoint(start, end, sagitta);
-      const midAngle = Math.atan2(aMid.y - center.y, aMid.x - center.x) * RAD_TO_DEG;
-      const cursorAngle = Math.atan2(cursor.y - center.y, cursor.x - center.x) * RAD_TO_DEG;
+      const midAngle =
+        Math.atan2(aMid.y - center.y, aMid.x - center.x) * RAD_TO_DEG;
+      const cursorAngle =
+        Math.atan2(cursor.y - center.y, cursor.x - center.x) * RAD_TO_DEG;
       const rotation = cursorAngle - midAngle;
 
-      const newStart = rotateAround(start.x, start.y, center.x, center.y, rotation);
+      const newStart = rotateAround(
+        start.x,
+        start.y,
+        center.x,
+        center.y,
+        rotation,
+      );
       const newEnd = rotateAround(end.x, end.y, center.x, center.y, rotation);
       const newChord = Math.hypot(newEnd.x - newStart.x, newEnd.y - newStart.y);
       if (newChord < COINCIDENT_THRESHOLD) {
@@ -640,7 +716,9 @@ export class HandleDragController {
       if (Math.abs(newS) < ARC_STRAIGHT_RATIO * chord) {
         this.scene.updateEdge(id, { curvature: { kind: "arc", sagitta: 0 } });
       } else {
-        this.scene.updateEdge(id, { curvature: { kind: "arc", sagitta: newS } });
+        this.scene.updateEdge(id, {
+          curvature: { kind: "arc", sagitta: newS },
+        });
       }
     }
   }
@@ -681,7 +759,10 @@ export class HandleDragController {
       const initCenter = { x: start.x + r * ux, y: start.y + r * uy };
       let center: Point;
       if (ev.shiftKey) {
-        const dc = constrainToCardinal(cursor.x - initCenter.x, cursor.y - initCenter.y);
+        const dc = constrainToCardinal(
+          cursor.x - initCenter.x,
+          cursor.y - initCenter.y,
+        );
         center = { x: initCenter.x + dc.x, y: initCenter.y + dc.y };
       } else {
         center = cursor;
@@ -716,7 +797,9 @@ export class HandleDragController {
       if (Math.abs(newS) < ARC_STRAIGHT_RATIO * chord) {
         this.scene.updateEdge(id, { curvature: { kind: "arc", sagitta: 0 } });
       } else {
-        this.scene.updateEdge(id, { curvature: { kind: "arc", sagitta: newS } });
+        this.scene.updateEdge(id, {
+          curvature: { kind: "arc", sagitta: newS },
+        });
       }
     }
   }
@@ -739,11 +822,19 @@ export class HandleDragController {
     const otherPt = pivot === "start" ? end : start;
     const aMid = arcMidpoint(start, end, sagitta);
 
-    const initAngle = Math.atan2(aMid.y - pivotPt.y, aMid.x - pivotPt.x) * RAD_TO_DEG;
-    const newAngle = Math.atan2(cursor.y - pivotPt.y, cursor.x - pivotPt.x) * RAD_TO_DEG;
+    const initAngle =
+      Math.atan2(aMid.y - pivotPt.y, aMid.x - pivotPt.x) * RAD_TO_DEG;
+    const newAngle =
+      Math.atan2(cursor.y - pivotPt.y, cursor.x - pivotPt.x) * RAD_TO_DEG;
     const rotation = newAngle - initAngle;
 
-    const newOther = rotateAround(otherPt.x, otherPt.y, pivotPt.x, pivotPt.y, rotation);
+    const newOther = rotateAround(
+      otherPt.x,
+      otherPt.y,
+      pivotPt.x,
+      pivotPt.y,
+      rotation,
+    );
     const newChord = Math.hypot(newOther.x - pivotPt.x, newOther.y - pivotPt.y);
 
     if (newChord < COINCIDENT_THRESHOLD) {
@@ -810,14 +901,18 @@ export class HandleDragController {
     const chord = Math.hypot(end.x - start.x, end.y - start.y);
     const newTangent = { angle, length: len };
 
-    // Check conversion to straight: both tangents small or both aligned with chord
-    const chordAngle = Math.atan2(end.y - start.y, end.x - start.x) * RAD_TO_DEG;
+    // Convert to straight: both tangents small, or both aligned with chord
+    const chordAngle =
+      Math.atan2(end.y - start.y, end.x - start.x) * RAD_TO_DEG;
     const thisDiff = Math.abs(((angle - chordAngle + 540) % 360) - 180);
-    const otherDiff = Math.abs(((otherTangent.angle - chordAngle + 540) % 360) - 180);
+    const otherDiff = Math.abs(
+      ((otherTangent.angle - chordAngle + 540) % 360) - 180,
+    );
     const bothSmall =
       len < BEZIER_STRAIGHT_RATIO * chord &&
       otherTangent.length < BEZIER_STRAIGHT_RATIO * chord;
-    const bothAligned = thisDiff < BEZIER_ANGLE_DEG && otherDiff < BEZIER_ANGLE_DEG;
+    const bothAligned =
+      thisDiff < BEZIER_ANGLE_DEG && otherDiff < BEZIER_ANGLE_DEG;
 
     if (bothSmall || bothAligned) {
       this.scene.updateEdge(id, { curvature: { kind: "arc", sagitta: 0 } });
@@ -866,18 +961,26 @@ export class HandleDragController {
     for (const obj of allObjs) {
       if (obj.type !== "edge") continue;
       const { start, end, curvature } = obj;
-      const nearStart = Math.hypot(start.x - anchor.x, start.y - anchor.y) < NEARBY;
-      const nearEnd   = Math.hypot(end.x   - anchor.x, end.y   - anchor.y) < NEARBY;
+      const nearStart =
+        Math.hypot(start.x - anchor.x, start.y - anchor.y) < NEARBY;
+      const nearEnd =
+        Math.hypot(end.x - anchor.x, end.y - anchor.y) < NEARBY;
       if (!nearStart && !nearEnd) continue;
 
       if (curvature.kind === "bezier") {
         if (nearStart) {
           // outgoing direction from start
-          angles.push(curvature.startTangent.angle, curvature.startTangent.angle + 180);
+          angles.push(
+            curvature.startTangent.angle,
+            curvature.startTangent.angle + 180,
+          );
         }
         if (nearEnd) {
-          // outgoing direction from end (endTangent points toward cp, so +180 is "away")
-          angles.push(curvature.endTangent.angle, curvature.endTangent.angle + 180);
+          // outgoing dir from end (endTangent points to cp, +180 is "away")
+          angles.push(
+            curvature.endTangent.angle,
+            curvature.endTangent.angle + 180,
+          );
         }
       } else {
         // Arc or straight
@@ -892,7 +995,8 @@ export class HandleDragController {
           angles.push(radialAngle + 90, radialAngle - 90);
         } else {
           // Straight (or nearly-straight arc): chord direction
-          const chordAngle = Math.atan2(end.y - start.y, end.x - start.x) * RAD_TO_DEG;
+          const chordAngle =
+      Math.atan2(end.y - start.y, end.x - start.x) * RAD_TO_DEG;
           angles.push(chordAngle, chordAngle + 180);
         }
       }
@@ -918,7 +1022,8 @@ export class HandleDragController {
   private convertEdgeToBezier(id: string, snap: EdgeObj): EdgeObj {
     const { start, end } = snap;
     const chord = Math.hypot(end.x - start.x, end.y - start.y);
-    const chordAngle = Math.atan2(end.y - start.y, end.x - start.x) * RAD_TO_DEG;
+    const chordAngle =
+      Math.atan2(end.y - start.y, end.x - start.x) * RAD_TO_DEG;
     const defaultLen = Math.max(1, chord * 0.3);
 
     const curvature = {

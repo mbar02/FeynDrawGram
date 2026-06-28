@@ -54,7 +54,9 @@ function preprocess(source) {
 
     const indent = stripped.length - stripped.trimStart().length;
     if (stripped.includes("\t")) {
-      throw new Error(`YAML: tabs are not allowed for indentation (line ${i + 1})`);
+      throw new Error(
+        `YAML: tabs are not allowed for indentation (line ${i + 1})`,
+      );
     }
     out.push({ indent, content: stripped.trim(), line: i + 1 });
   }
@@ -128,7 +130,11 @@ function parseMapping(lines, index, indent) {
       // Nested block belongs to this key; find its indentation.
       const childIdx = i + 1;
       if (childIdx < lines.length && lines[childIdx].indent > indent) {
-        const [child, next] = parseBlock(lines, childIdx, lines[childIdx].indent);
+        const [child, next] = parseBlock(
+          lines,
+          childIdx,
+          lines[childIdx].indent,
+        );
         obj[key] = child;
         i = next;
       } else {
@@ -164,7 +170,11 @@ function parseSequence(lines, index, indent) {
       // Item content is on the following, more-indented lines.
       const childIdx = i + 1;
       if (childIdx < lines.length && lines[childIdx].indent > indent) {
-        const [child, next] = parseBlock(lines, childIdx, lines[childIdx].indent);
+        const [child, next] = parseBlock(
+          lines,
+          childIdx,
+          lines[childIdx].indent,
+        );
         arr.push(child);
         i = next;
       } else {
@@ -179,11 +189,18 @@ function parseSequence(lines, index, indent) {
       // "- key: value" begins a mapping; subsequent keys align under `key`.
       // The mapping indent is the column where `key` starts (indent + 2).
       const mapIndent = indent + 2;
-      const synthetic = [{ indent: mapIndent, content: itemBody, line: ln.line }];
+      const synthetic = [
+        { indent: mapIndent, content: itemBody, line: ln.line },
+      ];
       // Append following lines that belong to this mapping (deeper indent).
       let j = i + 1;
       while (j < lines.length && lines[j].indent >= mapIndent) {
-        if (lines[j].content.startsWith("- ") && lines[j].indent === mapIndent) break;
+        if (
+          lines[j].content.startsWith("- ") &&
+          lines[j].indent === mapIndent
+        ) {
+          break;
+        }
         synthetic.push(lines[j]);
         j++;
       }
@@ -252,7 +269,7 @@ function splitTopLevel(s, sep) {
   return parts;
 }
 
-/** Find the first ': ' (or trailing ':') outside quotes. Returns index of ':'. */
+/** Index of the first ': ' (or trailing ':') outside quotes. */
 function findColon(s) {
   let inS = false;
   let inD = false;
@@ -285,7 +302,9 @@ function parseScalar(token) {
 
   // Numbers: integer or float (no leading-zero hex/octal handling needed).
   if (/^[+-]?\d+$/.test(t)) return parseInt(t, 10);
-  if (/^[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?$/.test(t)) return parseFloat(t);
+  if (/^[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?$/.test(t)) {
+    return parseFloat(t);
+  }
 
   return t; // bare string
 }

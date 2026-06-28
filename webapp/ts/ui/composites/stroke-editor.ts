@@ -12,7 +12,11 @@
  * the entire stroke — which the engine merges in one shot.
  * ========================================================================== */
 
-import type { LineCap, Stroke, StrokeStyle } from "../../generated/wasm/engine.js";
+import type {
+  LineCap,
+  Stroke,
+  StrokeStyle,
+} from "../../generated/wasm/engine.js";
 import type { CompositeEditor } from "./types.js";
 import { createColorEditor } from "./color-editor.js";
 import {
@@ -27,7 +31,7 @@ import {
 type StrokeKind = "none" | "line";
 type StyleKind = StrokeStyle["kind"];
 
-/** Default Stroke value used when the user flips to "line" for the first time. */
+/** Default Stroke used when the user first flips to "line". */
 function defaultLine(): Stroke {
   return {
     kind: "line",
@@ -117,7 +121,10 @@ export function createStrokeEditor(initial: Stroke): CompositeEditor<Stroke> {
     });
 
     if (current.style.kind !== "solid") {
-      const lengthIn = numberInput(current.style.length, { min: 0.1, step: 0.5 });
+      const lengthIn = numberInput(current.style.length, {
+        min: 0.1,
+        step: 0.5,
+      });
       root.appendChild(compositeRow("Length", lengthIn));
       lengthIn.addEventListener("change", () => {
         if (current.kind !== "line" || current.style.kind === "solid") return;

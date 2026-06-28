@@ -209,7 +209,8 @@ export function parseCmyka(input: string): Color | null {
 export function formatCmyka(col: Color): string {
   const v = rgbaToCmyka(col);
   const p = (x: number): number => Number(x.toFixed(1));
-  return `cmyka(${p(v.c)}, ${p(v.m)}, ${p(v.y)}, ${p(v.k)}, ${Number(col.a.toFixed(3))})`;
+  const a = Number(col.a.toFixed(3));
+  return `cmyka(${p(v.c)}, ${p(v.m)}, ${p(v.y)}, ${p(v.k)}, ${a})`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -222,20 +223,20 @@ export function formatCmyka(col: Color): string {
  * swatch sets RGB and full opacity (the user tunes alpha separately).
  */
 export const DISCRETE_PALETTE_16: readonly Color[] = [
-  rgba(0, 0, 0),
-  rgba(85, 85, 85),
+  rgba(  0,   0,   0),
+  rgba( 85,  85,  85),
   rgba(170, 170, 170),
   rgba(255, 255, 255),
-  rgba(229, 57, 53),
-  rgba(255, 138, 0),
-  rgba(253, 216, 53),
-  rgba(124, 179, 66),
-  rgba(67, 160, 71),
-  rgba(0, 172, 193),
-  rgba(30, 136, 229),
-  rgba(57, 73, 171),
-  rgba(142, 36, 170),
-  rgba(216, 27, 96),
-  rgba(141, 110, 99),
+  rgba(229,  57,  53),
+  rgba(255, 138,   0),
+  rgba(253, 216,  53),
+  rgba(124, 179,  66),
+  rgba( 67, 160,  71),
+  rgba(  0, 172, 193),
+  rgba( 30, 136, 229),
+  rgba( 57,  73, 171),
+  rgba(142,  36, 170),
+  rgba(216,  27,  96),
+  rgba(141, 110,  99),
   rgba(120, 144, 156),
 ];

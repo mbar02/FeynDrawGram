@@ -251,7 +251,10 @@ function renderNode(
   // cancelRotationDeg = n.direction so a pattern fill stays world-oriented
   // despite the node's own rotate(direction).
   g.appendChild(
-    glyphVisual(n, { register: registerPattern, cancelRotationDeg: n.direction }),
+    glyphVisual(n, {
+      register: registerPattern,
+      cancelRotationDeg: n.direction,
+    }),
   );
   g.appendChild(glyphHitShapeElement(n.shape));
   return g;
@@ -298,12 +301,16 @@ interface EdgeSampleLike {
 
 /**
  * The SVG `d` for ONE strand of an edge, laterally offset by `offset` along the
- * base normal (0 = centered; ±spacing/2 = the strands of a double line):
- *   - straight line type → the compact SVG curve commands (A/C/L) when
- *     centered, or the offset baseline polyline when shifted;
- *   - wavy / springy → a SMOOTH path: the engine's decorated samples (points +
- *     analytic tangents) stitched with quadratic Beziers (`smoothPathD`), so a
- *     low sample count still looks smooth instead of faceted.
+ * base normal (0 = centered; ±spacing/2 = the strands of a double line).
+ *
+ * Only the CENTERED, straight strand uses the compact analytic curve commands
+ * (A/C/L) directly. Every other strand goes through the engine's decorated
+ * samples: `sampleEdgePath` evaluates the baseline at each step and returns
+ * `P + offset·n` (n = unit normal to the base tangent) together with the
+ * analytic tangent there. We stitch those points with tangent-aware quadratic
+ * Beziers (`smoothPathD`), so an offset strand stays smooth on a curve and
+ * keeps the correct tangent at the endpoints — instead of the faceted, flat-
+ * ended polyline a points-only offset baseline produced.
  */
 function edgeStrandD(
   scene: Scene,
@@ -314,17 +321,18 @@ function edgeStrandD(
   lineType: LineType,
   offset: number,
 ): string {
-  if (lineType.kind === "straight") {
-    return offset === 0
-      ? curvatureToD(start, end, curvature, angleDeg)
-      : polylineToD(
-          scene.sampleEdgeBaseline(start, end, curvature, angleDeg, lineType, offset) as
-            unknown as ReadonlyArray<Point2>,
-        );
+  if (lineType.kind === "straight" && offset === 0) {
+    return curvatureToD(start, end, curvature, angleDeg);
   }
   return smoothPathD(
-    scene.sampleEdgePath(start, end, curvature, angleDeg, lineType, offset) as unknown as
-      ReadonlyArray<EdgeSampleLike>,
+    scene.sampleEdgePath(
+      start,
+      end,
+      curvature,
+      angleDeg,
+      lineType,
+      offset,
+    ) as unknown as ReadonlyArray<EdgeSampleLike>,
   );
 }
 
@@ -384,8 +392,9 @@ function smoothSubpathD(samples: ReadonlyArray<EdgeSampleLike>): string {
 }
 
 /**
- * Intersection of the line through `p0` with direction `t0` and the line through
- * `p1` with direction `t1`, but ONLY when it lies on the forward side of `p0`
+ * Intersection of the line through `p0` with direction `t0` and the line
+ * through `p1` with direction `t1`, but ONLY when it lies on the forward
+ * side of `p0`
  * and the backward side of `p1` (so the quadratic control point sits between
  * the two points). Returns null otherwise (≈parallel or inflection) → caller
  * draws a straight segment instead.
@@ -469,17 +478,42 @@ function renderEdge(
   // the chord), by arc length, with the tangent taken there.
   const markers = e.markers ?? [];
   if (markers.length > 0) {
-    const baseline = scene.sampleEdgeBaseline(
-      e.start,
-      e.end,
-      e.curvature,
-      angleDeg,
-      e.lineType,
-      0,
-    ) as unknown as ReadonlyArray<Point2>;
+    // Markers ride the corrected BASELINE (position + tangent there). For an
+    // unmodulated (straight) line type the baseline IS the base curve, so
+    // `sampleEdgePath` gives the same baseline points PLUS analytic tangents —
+    // a smooth, correct marker angle even on a curve and at the endpoints. For
+    // wavy/springy the baseline differs from the decorated wiggle that
+    // `sampleEdgePath` returns, so we keep the points-only baseline there and
+    // let `pointTangentAlong` derive tangents by finite difference.
+    const analytic = e.lineType.kind === "straight";
+    const samples = analytic
+      ? (scene.sampleEdgePath(
+          e.start,
+          e.end,
+          e.curvature,
+          angleDeg,
+          e.lineType,
+          0,
+        ) as unknown as ReadonlyArray<EdgeSampleLike>)
+      : null;
+    const baseline = samples
+      ? samples.map((s) => s.point)
+      : (scene.sampleEdgeBaseline(
+          e.start,
+          e.end,
+          e.curvature,
+          angleDeg,
+          e.lineType,
+          0,
+        ) as unknown as ReadonlyArray<Point2>);
+    const tangents = samples?.map((s) => s.tangent);
     for (const marker of markers) {
       g.appendChild(
-        renderInlineMarker(marker, baseline, { register: registerPattern, hit: true }),
+        renderInlineMarker(marker, baseline, {
+          register: registerPattern,
+          hit: true,
+          ...(tangents ? { tangents } : {}),
+        }),
       );
     }
   }
@@ -648,26 +682,17 @@ interface Point2 {
   y: number;
 }
 
-/**
- * Builds an SVG `d` string from a polyline: `M p0 L p1 L p2 ...`. Used by
- * `renderEdge` when the line type is modulated (wavy / springy) — the
- * engine returns the modulated points and we just connect them with
- * straight segments. Empty polyline (defensive) yields an empty `d`.
- */
-function polylineToD(pts: ReadonlyArray<Point2>): string {
-  if (pts.length === 0) return "";
-  let d = `M${pts[0]!.x},${pts[0]!.y}`;
-  for (let i = 1; i < pts.length; i++) {
-    d += ` L${pts[i]!.x},${pts[i]!.y}`;
-  }
-  return d;
-}
 
 /**
  * Full SVG `d` string for a single edge: `M start ...` plus one command.
  * Used by renderEdge for its own <path> element.
  */
-function curvatureToD(a: Point2, b: Point2, c: Curvature, angleDeg: number): string {
+function curvatureToD(
+  a: Point2,
+  b: Point2,
+  c: Curvature,
+  angleDeg: number,
+): string {
   return `M${a.x},${a.y} ${curvatureSubpathD(a, b, c, angleDeg)}`;
 }
 
@@ -688,7 +713,12 @@ function curvatureToD(a: Point2, b: Point2, c: Curvature, angleDeg: number): str
  *   pushed along their respective tangent vectors (angle in degrees, length
  *   in the same units as positions).
  */
-function curvatureSubpathD(a: Point2, b: Point2, c: Curvature, angleDeg: number): string {
+function curvatureSubpathD(
+  a: Point2,
+  b: Point2,
+  c: Curvature,
+  angleDeg: number,
+): string {
   if (c.kind === "arc") {
     const s = c.sagitta;
     if (s === 0) return `L${b.x},${b.y}`;
@@ -697,14 +727,17 @@ function curvatureSubpathD(a: Point2, b: Point2, c: Curvature, angleDeg: number)
     const len = Math.hypot(dx, dy);
     if (len < 1e-6) {
       // Full circle (loop): endpoints coincide, sagitta IS the radius. The edge
-      // `angleDeg` is the loop rotation — center perpendicular to the last chord
+      // `angleDeg` is the loop rotation — center perp to the last chord
       // direction at `start + |s|*(sin angle, -cos angle)`; angle 0 = center
       // straight up. Rendered as two semicircles split at the diametric point.
       const r = Math.abs(s);
       const th = (angleDeg * Math.PI) / 180;
       const antiX = a.x + 2 * r * Math.sin(th);
       const antiY = a.y - 2 * r * Math.cos(th);
-      return `A${r},${r} 0 1 1 ${antiX},${antiY} A${r},${r} 0 1 1 ${a.x},${a.y}`;
+      return (
+        `A${r},${r} 0 1 1 ${antiX},${antiY} ` +
+        `A${r},${r} 0 1 1 ${a.x},${a.y}`
+      );
     }
     const half = len / 2;
     const r = (s * s + half * half) / (2 * Math.abs(s));
@@ -718,10 +751,12 @@ function curvatureSubpathD(a: Point2, b: Point2, c: Curvature, angleDeg: number)
     return `A${r},${r} 0 ${largeArc} ${sweep} ${b.x},${b.y}`;
   }
   // Bezier: control points = endpoints shifted by their tangents.
-  const c1x = a.x + c.startTangent.length * Math.cos((c.startTangent.angle * Math.PI) / 180);
-  const c1y = a.y + c.startTangent.length * Math.sin((c.startTangent.angle * Math.PI) / 180);
-  const c2x = b.x + c.endTangent.length * Math.cos((c.endTangent.angle * Math.PI) / 180);
-  const c2y = b.y + c.endTangent.length * Math.sin((c.endTangent.angle * Math.PI) / 180);
+  const a1 = (c.startTangent.angle * Math.PI) / 180;
+  const a2 = (c.endTangent.angle * Math.PI) / 180;
+  const c1x = a.x + c.startTangent.length * Math.cos(a1);
+  const c1y = a.y + c.startTangent.length * Math.sin(a1);
+  const c2x = b.x + c.endTangent.length * Math.cos(a2);
+  const c2y = b.y + c.endTangent.length * Math.sin(a2);
   return `C${c1x},${c1y} ${c2x},${c2y} ${b.x},${b.y}`;
 }
 
@@ -765,7 +800,12 @@ function glyphHitShapeElement(shape: GlyphShape): SVGElement {
 }
 
 /** A transparent fat line used as the hit twin of a cross arm. */
-function crossHitLine(x1: number, y1: number, x2: number, y2: number): SVGLineElement {
+function crossHitLine(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): SVGLineElement {
   const ln = line(x1, y1, x2, y2);
   ln.setAttribute("stroke", "transparent");
   ln.setAttribute("stroke-width", String(HIT_STROKE_WIDTH_PX));
@@ -800,12 +840,11 @@ function applyStroke(el: SVGElement, stroke: Stroke): void {
     case "dotted":
       el.setAttribute("stroke-dasharray", `1 ${stroke.style.length}`);
       break;
-    case "dashDot":
-      el.setAttribute(
-        "stroke-dasharray",
-        `${stroke.style.length} ${stroke.style.length / 2} 1 ${stroke.style.length / 2}`,
-      );
+    case "dashDot": {
+      const len = stroke.style.length;
+      el.setAttribute("stroke-dasharray", `${len} ${len / 2} 1 ${len / 2}`);
       break;
+    }
   }
 }
 
@@ -887,7 +926,10 @@ function buildPatternElement(
   pat.setAttribute("patternUnits", "userSpaceOnUse");
   pat.setAttribute("width", String(tile));
   pat.setAttribute("height", String(tile));
-  pat.setAttribute("patternTransform", `rotate(${p.angle - cancelRotationDeg})`);
+  pat.setAttribute(
+    "patternTransform",
+    `rotate(${p.angle - cancelRotationDeg})`,
+  );
 
   // Background fills the whole tile (transparent when background.a === 0).
   pat.appendChild(patternRect(0, 0, tile, tile, p.background));
@@ -1021,7 +1063,11 @@ function glyphShapeElement(shape: GlyphShape): SVGElement {
       const arr = document.createElementNS(SVG_NS, "path");
       const hx = shape.width / 2;
       const hy = shape.height / 2;
-      arr.setAttribute("d", `M ${-hx},${hy} ${hx},0 ${-hx},${-hy} c ${hx/4},${hy/2} ${hx/4},${2*hy-hy/2} 0,${2*hy} z`);
+      arr.setAttribute(
+        "d",
+        `M ${-hx},${hy} ${hx},0 ${-hx},${-hy} ` +
+          `c ${hx / 4},${hy / 2} ${hx / 4},${2 * hy - hy / 2} 0,${2 * hy} z`,
+      );
       return arr;
     }
   }
@@ -1063,50 +1109,93 @@ function line(x1: number, y1: number, x2: number, y2: number): SVGLineElement {
  * curve for 0..1; values <0 or >1 EXTRAPOLATE along the first/last segment's
  * direction (so a marker at position −20% or 120% sits on the curve's straight
  * extension, matching the engine's "position may be <0 or >100" contract).
+ *
+ * The tangent varies CONTINUOUSLY with `t`: not the (piecewise-constant)
+ * direction of the segment containing the point — which made a marker's angle
+ * step in discrete jumps as its position% moved along a curved/wavy edge — we
+ * take a smooth unit tangent at each vertex (the average of its two adjacent
+ * segment directions) and interpolate between the two endpoint tangents within
+ * the segment. On a straight edge this is exactly the segment direction.
  */
 function pointTangentAlong(
   poly: ReadonlyArray<Point2>,
   t: number,
+  sampleTangents?: ReadonlyArray<Point2>,
 ): { x: number; y: number; angleDeg: number } {
   const n = poly.length;
   if (n === 0) return { x: 0, y: 0, angleDeg: 0 };
   if (n === 1) return { x: poly[0]!.x, y: poly[0]!.y, angleDeg: 0 };
 
-  // Per-segment lengths and the total.
+  // Per-segment lengths, unit directions (null when zero-length), and total.
   const segLen: number[] = [];
+  const segDir: (Point2 | null)[] = [];
   let total = 0;
   for (let i = 0; i + 1 < n; i++) {
-    const L = Math.hypot(poly[i + 1]!.x - poly[i]!.x, poly[i + 1]!.y - poly[i]!.y);
+    const dx = poly[i + 1]!.x - poly[i]!.x;
+    const dy = poly[i + 1]!.y - poly[i]!.y;
+    const L  = Math.hypot(dx, dy);
     segLen.push(L);
+    segDir.push(L > 0 ? { x: dx / L, y: dy / L } : null);
     total += L;
   }
-  const angleOf = (a: Point2, b: Point2): number =>
-    (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
   if (total === 0) return { x: poly[0]!.x, y: poly[0]!.y, angleDeg: 0 };
+
+  // Unit tangent at a vertex. When the caller passes analytic per-sample
+  // tangents (the baseline was sampled WITH tangents — the user's "position +
+  // tangent of the baseline" rule), use them directly. Otherwise fall back to
+  // the average of the adjacent segment directions (finite difference, just
+  // the one segment at the ends). Either way the returned angle is continuous
+  // in `t` instead of stepping at every segment boundary.
+  const vertexTan = (v: number): Point2 => {
+    const analytic = sampleTangents?.[v];
+    if (analytic) return analytic;
+    const before = v > 0 ? segDir[v - 1] : null;
+    const after  = v < segLen.length ? segDir[v] : null;
+    const sx = (before?.x ?? 0) + (after?.x ?? 0);
+    const sy = (before?.y ?? 0) + (after?.y ?? 0);
+    const m  = Math.hypot(sx, sy);
+    if (m > 0) return { x: sx / m, y: sy / m };
+    return after ?? before ?? { x: 1, y: 0 };
+  };
+
+  // Tangent angle (deg) inside segment `seg` at local fraction `f`: interpolate
+  // the two endpoint vertex tangents, renormalize, take atan2.
+  const tangentDeg = (seg: number, f: number): number => {
+    const a = vertexTan(seg);
+    const b = vertexTan(seg + 1);
+    const g = Math.min(1, Math.max(0, f));
+    let tx = a.x + (b.x - a.x) * g;
+    let ty = a.y + (b.y - a.y) * g;
+    const m = Math.hypot(tx, ty);
+    if (m > 0) {
+      tx /= m;
+      ty /= m;
+    }
+    return (Math.atan2(ty, tx) * 180) / Math.PI;
+  };
 
   const target = t * total;
 
   // Before the start: extrapolate backward along the first segment.
   if (target <= 0) {
     const a = poly[0]!;
-    const b = poly[1]!;
-    const ang = (angleOf(a, b) * Math.PI) / 180;
+    const d = segDir[0] ?? { x: 1, y: 0 };
     return {
-      x: a.x + Math.cos(ang) * target,
-      y: a.y + Math.sin(ang) * target,
-      angleDeg: angleOf(a, b),
+      x: a.x + d.x * target,
+      y: a.y + d.y * target,
+      angleDeg: tangentDeg(0, 0),
     };
   }
   // Past the end: extrapolate forward along the last segment.
   if (target >= total) {
-    const a = poly[n - 2]!;
-    const b = poly[n - 1]!;
+    const b    = poly[n - 1]!;
+    const last = segLen.length - 1;
+    const d    = segDir[last] ?? { x: 1, y: 0 };
     const over = target - total;
-    const ang = (angleOf(a, b) * Math.PI) / 180;
     return {
-      x: b.x + Math.cos(ang) * over,
-      y: b.y + Math.sin(ang) * over,
-      angleDeg: angleOf(a, b),
+      x: b.x + d.x * over,
+      y: b.y + d.y * over,
+      angleDeg: tangentDeg(last, 1),
     };
   }
   // Walk segments until we pass `target`.
@@ -1120,23 +1209,26 @@ function pointTangentAlong(
       return {
         x: a.x + (b.x - a.x) * f,
         y: a.y + (b.y - a.y) * f,
-        angleDeg: angleOf(a, b),
+        angleDeg: tangentDeg(i, f),
       };
     }
     acc += L;
   }
   // Numerical fallback: the end point.
-  const a = poly[n - 2]!;
-  const b = poly[n - 1]!;
-  return { x: b.x, y: b.y, angleDeg: angleOf(a, b) };
+  const last = segLen.length - 1;
+  return {
+    x: poly[n - 1]!.x,
+    y: poly[n - 1]!.y,
+    angleDeg: tangentDeg(last, 1),
+  };
 }
 
 /**
- * The marker's shift expressed in SCENE coordinates. When orientToTangent is on,
- * the (shiftX, shiftY) vector is rotated by the baseline tangent angle so X runs
- * along the tangent and Y along the normal; otherwise it is used as-is (standard
- * scene axes). Exported so snap (`markerCenter`) places its point exactly where
- * the marker is drawn.
+ * The marker's shift expressed in SCENE coordinates. When orientToTangent is
+ * on, the (shiftX, shiftY) vector is rotated by the baseline tangent angle so X
+ * runs along the tangent and Y along the normal; otherwise it is used as-is
+ * (standard scene axes). Exported so snap (`markerCenter`) places its point
+ * exactly where the marker is drawn.
  */
 export function shiftVector(
   marker: Pick<CurveMarker, "shiftX" | "shiftY" | "orientToTangent">,
@@ -1161,9 +1253,18 @@ export function shiftVector(
 function renderInlineMarker(
   marker: CurveMarker,
   baseline: ReadonlyArray<Point2>,
-  opts: { register?: PatternRegister; hit: boolean },
+  opts: {
+    register?: PatternRegister;
+    hit: boolean;
+    /** Analytic per-sample tangents of `baseline`, when available. */
+    tangents?: ReadonlyArray<Point2>;
+  },
 ): SVGElement {
-  const { x, y, angleDeg } = pointTangentAlong(baseline, marker.position / 100);
+  const { x, y, angleDeg } = pointTangentAlong(
+    baseline,
+    marker.position / 100,
+    opts.tangents,
+  );
 
   let angle = marker.angleOffset;
   if (marker.orientToTangent) angle += angleDeg;
@@ -1177,13 +1278,18 @@ function renderInlineMarker(
   // Translate + rotate only — same NO-SCALE policy as renderNode. Marker
   // dimensions live inside `marker.shape` (rx/ry or width/height), so the
   // stroke stays at its intrinsic width regardless of glyph size.
-  g.setAttribute("transform", `translate(${x + sx},${y + sy}) rotate(${angle})`);
+  g.setAttribute(
+    "transform",
+    `translate(${x + sx},${y + sy}) rotate(${angle})`,
+  );
   // cancelRotationDeg = the marker's own rotation so a pattern fill stays
   // world-oriented despite the marker's rotate(angle).
   g.appendChild(
     glyphVisual(
       marker,
-      opts.register ? { register: opts.register, cancelRotationDeg: angle } : undefined,
+      opts.register
+        ? { register: opts.register, cancelRotationDeg: angle }
+        : undefined,
     ),
   );
   // Hit shape (live scene only): a SECOND invisible copy of the shape with
@@ -1196,7 +1302,7 @@ function renderInlineMarker(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Preview builders (used by the creator tools' ghost previews)                */
+/* Preview builders (used by the creator tools' ghost previews)               */
 /* -----------------------------------------------------------------------------
  * These produce a self-contained, pointer-transparent rendition of what an
  * object will look like, WITHOUT hit shapes, data-id, or pattern <defs> (so
@@ -1207,7 +1313,14 @@ function renderInlineMarker(
 /** Editable visual fields of an edge that the preview needs. */
 export type EdgePreviewInput = Pick<
   Extract<SceneObject, { type: "edge" }>,
-  "start" | "end" | "curvature" | "angle" | "stroke" | "lineType" | "multiplicity" | "markers"
+  | "start"
+  | "end"
+  | "curvature"
+  | "angle"
+  | "stroke"
+  | "lineType"
+  | "multiplicity"
+  | "markers"
 >;
 
 /**
@@ -1253,17 +1366,69 @@ export function buildEdgePreview(
 
   const markers = edge.markers ?? [];
   if (markers.length > 0) {
-    const baseline = scene.sampleEdgeBaseline(
-      edge.start,
-      edge.end,
-      edge.curvature,
-      angleDeg,
-      edge.lineType,
-      0,
-    ) as unknown as ReadonlyArray<Point2>;
+    // Same baseline sourcing as renderEdge: analytic point+tangent samples for
+    // an unmodulated line type, points-only baseline (finite-diff tangents)
+    // for wavy/springy.
+    const analytic = edge.lineType.kind === "straight";
+    const samples = analytic
+      ? (scene.sampleEdgePath(
+          edge.start,
+          edge.end,
+          edge.curvature,
+          angleDeg,
+          edge.lineType,
+          0,
+        ) as unknown as ReadonlyArray<EdgeSampleLike>)
+      : null;
+    const baseline = samples
+      ? samples.map((s) => s.point)
+      : (scene.sampleEdgeBaseline(
+          edge.start,
+          edge.end,
+          edge.curvature,
+          angleDeg,
+          edge.lineType,
+          0,
+        ) as unknown as ReadonlyArray<Point2>);
+    const tangents = samples?.map((s) => s.tangent);
     for (const m of markers) {
-      g.appendChild(renderInlineMarker(m, baseline, { hit: false }));
+      g.appendChild(
+        renderInlineMarker(m, baseline, {
+          hit: false,
+          ...(tangents ? { tangents } : {}),
+        }),
+      );
     }
+  }
+  return g;
+}
+
+/**
+ * Ghost preview of arbitrary scene objects (used by paste placement): the SAME
+ * per-object renderers as `paint()`, into one standalone, pointer-transparent
+ * `<g>` with its own pattern `<defs>`. Paths resolve their EdgeRefs against the
+ * passed `objects`, so a path's member edges must be included in the list. The
+ * caller translates the returned group to follow the cursor.
+ */
+export function buildObjectsPreview(
+  objects: readonly SceneObject[],
+  scene: Scene,
+): SVGGElement {
+  const g = document.createElementNS(SVG_NS, "g") as SVGGElement;
+  g.setAttribute("pointer-events", "none");
+  const defs = document.createElementNS(SVG_NS, "defs");
+  g.appendChild(defs);
+  let seq = 0;
+  const registerPattern: PatternRegister = (pattern, cancelRotationDeg) => {
+    const id = `fdg-ghost-pat-${seq++}`;
+    defs.appendChild(buildPatternElement(pattern, id, cancelRotationDeg));
+    return `url(#${id})`;
+  };
+  const edgeIndex = new Map<string, EdgeObject>();
+  for (const o of objects) if (o.type === "edge") edgeIndex.set(o.id, o);
+  for (const o of objects) {
+    const el = renderObject(o, edgeIndex, scene, registerPattern);
+    if (el) g.appendChild(el);
   }
   return g;
 }

@@ -32,13 +32,13 @@
 
 /** Below this section height (header + body, screen px) a drag collapses it. */
 const MIN_SECTION_PX = 60;
-/** Section header height in px — must match `.fdg-panel-section__header` CSS. */
+/** Section header height (px) — must match `.fdg-panel-section__header`. */
 const HEADER_PX = 30;
 /** Keyboard nudge step for a focused handle (px). */
 const KEY_STEP_PX = 16;
 
 export class SidePanelLayout {
-  /** Per-section open state and relative weight (weight kept while collapsed). */
+  /** Per-section open state + relative weight (kept while collapsed). */
   private readonly open: boolean[];
   private readonly weights: number[];
 
@@ -75,14 +75,14 @@ export class SidePanelLayout {
     queueMicrotask(() => this.applyLayout());
   }
 
-  /* ---- collapse toggle ---------------------------------------------------- */
+  /* ---- collapse toggle --------------------------------------------------- */
 
   private toggle(index: number): void {
     this.open[index] = !this.open[index];
     this.applyLayout();
   }
 
-  /* ---- layout ------------------------------------------------------------- */
+  /* ---- layout ------------------------------------------------------------ */
 
   private applyLayout(): void {
     let sumOpen = 0;
@@ -134,7 +134,7 @@ export class SidePanelLayout {
     return { above, below };
   }
 
-  /* ---- slider drag -------------------------------------------------------- */
+  /* ---- slider drag ------------------------------------------------------- */
 
   private onSplitterDown(splitterIndex: number, ev: PointerEvent): void {
     const pair = this.bracketingOpen(splitterIndex);
@@ -177,7 +177,7 @@ export class SidePanelLayout {
     if (collapsed) this.endDrag();
   };
 
-  /** ArrowUp/ArrowDown on a focused handle nudges the boundary by KEY_STEP_PX. */
+  /** ArrowUp/Down on a focused handle nudges the boundary by KEY_STEP_PX. */
   private onSplitterKey(splitterIndex: number, ev: KeyboardEvent): void {
     const dir = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
     if (dir === 0) return;

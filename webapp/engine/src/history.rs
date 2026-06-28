@@ -205,12 +205,28 @@ pub struct Removal {
     pub path_refs_dropped: Vec<DroppedEdgeRef>,
 }
 
+/// One object created as part of a batch (see `Command::CreatedMany`): the
+/// snapshot and the Vec index it was inserted at (so redo restores the same
+/// stacking position).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Creation {
+    pub snapshot: SceneObject,
+    /// Position in the object Vec (= stacking order) at creation time.
+    pub index: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Command {
     /// An object was added at Vec position `index` (the stacking slot — e.g. a
     /// new edge is inserted at 0 = bottom). Undo removes it; redo re-inserts
     /// the same snapshot at the same index.
     Created { snapshot: SceneObject, index: usize },
+
+    /// Several objects were added in one user action (e.g. paste). One Command
+    /// so a single undo removes them all. Redo re-adds them in forward order at
+    /// their recorded indices; undo removes them in REVERSE order — the exact
+    /// inverse of the add sequence (mirror of `RemovedMany`).
+    CreatedMany { creations: Vec<Creation> },
 
     /// An object was removed from Vec position `index`. Undo re-inserts the
     /// snapshot at that index (restoring its stacking position) and (for Edge

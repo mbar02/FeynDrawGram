@@ -24,9 +24,9 @@
      inkscape:deskcolor="#d1d1d1"
      inkscape:document-units="px"
      showgrid="true"
-     inkscape:zoom="15.127386"
-     inkscape:cx="9.287791"
-     inkscape:cy="27.004005"
+     inkscape:zoom="13.892801"
+     inkscape:cx="8.349648"
+     inkscape:cy="19.326556"
      inkscape:window-width="1496"
      inkscape:window-height="898"
      inkscape:window-x="0"
@@ -56,61 +56,60 @@
      inkscape:groupmode="layer"
      id="layer1">
     <path
-       style="fill:#ffffff;stroke:#7f7f7f;stroke-width:2;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:markers fill stroke"
-       d="M 9,1 H 1 V 23 H 15 V 7 L 9,1 v 6 h 6"
-       id="path1"
-       sodipodi:nodetypes="cccccccc" />
-    <path
        style="fill:#ffffff;stroke:#bf3f3f;stroke-width:2;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:markers fill stroke"
-       d="M 8,19 V 12"
+       d="M 12,9 V 2"
        id="path2"
        sodipodi:nodetypes="cc" />
     <path
        style="fill:none;stroke:#bf3f3f;stroke-width:2;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:markers fill stroke"
-       d="m 5,16 3,3 3,-3"
+       d="m 9,6 3,3 3,-3"
        id="path3"
        sodipodi:nodetypes="ccc" />
-    <circle
-       style="fill:#bfbfbf;fill-opacity:1;stroke:none;stroke-width:3;stroke-linejoin:round;stroke-opacity:1;paint-order:stroke markers fill"
-       id="path4"
-       cx="-4.75"
-       cy="21.5"
-       transform="scale(-1,1)"
-       r="1" />
-    <path
-       style="fill:none;fill-opacity:1;stroke:#bfbfbf;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
-       d="m 7,20.5 2,1 2,-1 -4,-2 2,-1 2,1"
-       id="path5-9"
-       sodipodi:nodetypes="cccccc" />
-    <path
-       style="fill:none;fill-opacity:1;stroke:#bfbfbf;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
-       d="m 13,17.5 2,4 2,-4"
-       id="path6-3" />
-    <path
-       style="fill:none;fill-opacity:1;stroke:#bfbfbf;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
-       d="m 23,19 -2,-1.5 -2,1.5 2,1.5 2,-1.5 v 2.5 L 21,23 19,21.5"
-       id="path8-1"
-       sodipodi:nodetypes="cccccccc" />
-    <circle
-       style="fill:#000000;fill-opacity:1;stroke:none;stroke-width:3;stroke-linejoin:round;stroke-opacity:1;paint-order:stroke markers fill"
-       id="path4-1"
-       cx="-4.75"
-       cy="21.5"
-       r="0.75"
-       transform="scale(-1,1)" />
-    <path
-       style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
-       d="m 7,20.5 2,1 2,-1 -4,-2 2,-1 2,1"
-       id="path5"
-       sodipodi:nodetypes="cccccc" />
-    <path
-       style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
-       d="m 13,17.5 2,4 2,-4"
-       id="path6" />
-    <path
-       style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
-       d="m 23,19 -2,-1.5 -2,1.5 2,1.5 2,-1.5 v 2.5 L 21,23 19,21.5"
-       id="path8"
-       sodipodi:nodetypes="cccccccc" />
+    <g
+       id="g1"
+       transform="translate(2.2201538e-8,-4.163374)">
+      <circle
+         style="fill:#bfbfbf;fill-opacity:1;stroke:none;stroke-width:3.55556;stroke-linejoin:round;stroke-opacity:1;paint-order:stroke markers fill"
+         id="path4"
+         cx="-1.1851852"
+         cy="21.015224"
+         transform="scale(-1,1)"
+         r="1.1851852" />
+      <path
+         style="fill:none;fill-opacity:1;stroke:#bfbfbf;stroke-width:2.37037;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+         d="M 3.8518522,19.830041 6.2222225,21.015226 8.5925933,19.830041 3.8518522,17.45967 6.2222225,16.274485 8.5925933,17.45967"
+         id="path5-9"
+         sodipodi:nodetypes="cccccc" />
+      <path
+         style="fill:none;fill-opacity:1;stroke:#bfbfbf;stroke-width:2.37037;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+         d="m 10.962963,16.274485 2.37037,4.740741 2.370371,-4.740741"
+         id="path6-3" />
+      <path
+         style="fill:none;fill-opacity:1;stroke:#bfbfbf;stroke-width:2.37037;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+         d="m 22.814815,18.052263 -2.370371,-1.777778 -2.37037,1.777778 2.37037,1.777778 2.370371,-1.777778 v 2.962962 l -2.370371,1.777779 -2.37037,-1.777779"
+         id="path8-1"
+         sodipodi:nodetypes="cccccccc" />
+      <circle
+         style="fill:#000000;fill-opacity:1;stroke:none;stroke-width:2.66667;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+         id="path4-1"
+         cx="-1.1851852"
+         cy="21.015224"
+         r="0.75"
+         transform="scale(-1,1)" />
+      <path
+         style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:1.33333;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+         d="M 3.8518522,19.830041 6.2222225,21.015226 8.5925933,19.830041 3.8518522,17.45967 6.2222225,16.274485 8.5925933,17.45967"
+         id="path5"
+         sodipodi:nodetypes="cccccc" />
+      <path
+         style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:1.33333;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+         d="m 10.962963,16.274485 2.37037,4.740741 2.370371,-4.740741"
+         id="path6" />
+      <path
+         style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:1.33333;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+         d="m 22.814815,18.052263 -2.370371,-1.777778 -2.37037,1.777778 2.37037,1.777778 2.370371,-1.777778 v 2.962962 l -2.370371,1.777779 -2.37037,-1.777779"
+         id="path8"
+         sodipodi:nodetypes="cccccccc" />
+    </g>
   </g>
 </svg>

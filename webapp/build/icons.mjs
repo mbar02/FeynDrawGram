@@ -35,20 +35,21 @@ const ICONS_DIR = join(__dirname, "..", "icons");
 const SUBDIRS = ["menubar", "tools", "preset"];
 
 /* -------------------------------------------------------------------------- */
-/* Color mapping (source hex -> CSS custom property)                           */
+/* Color mapping (source hex -> CSS custom property)                          */
 /* -------------------------------------------------------------------------- */
 
 const COLOR_MAP = {
   "#000000": "var(--fdg-color-text)",
   "#7f7f7f": "var(--fdg-color-text-muted)",
   "#bfbfbf": "var(--fdg-color-border)",
-  "#ffffff": "var(--fdg-color-surface)",
+  "#dfdfdf": "var(--fdg-color-surface)",
+  "#ffffff": "var(--fdg-ic-white)",
   // all reds collapse to one
   "#bf3f3f": "var(--fdg-ic-dark-red)",
   "#bf0000": "var(--fdg-ic-dark-red)",
   "#ff0000": "var(--fdg-ic-red)",
   // green
-  "#3fbf3f": "var(--fdg-ic-green)",
+  "#3f9f3f": "var(--fdg-ic-green)",
   // blues — kept distinct, just tokenized
   "#3f7fbf": "var(--fdg-ic-blue)",
   "#0000ff": "var(--fdg-ic-info)",
@@ -69,10 +70,10 @@ function mapColor(value) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Style cleaning                                                              */
+/* Style cleaning                                                             */
 /* -------------------------------------------------------------------------- */
 
-/** Style properties worth keeping; everything else (paint-order, …) is dropped. */
+/** Style props worth keeping; everything else (paint-order, …) dropped. */
 const KEEP_STYLE_PROPS = new Set([
   "fill",
   "stroke",
@@ -93,7 +94,12 @@ function cleanStyle(style) {
     let val = decl.slice(i + 1).trim();
     if (!KEEP_STYLE_PROPS.has(prop)) continue;
     // Drop default-valued opacities / dashes (they say nothing).
-    if ((prop === "fill-opacity" || prop === "stroke-opacity") && parseFloat(val) === 1) continue;
+    if (
+      (prop === "fill-opacity" || prop === "stroke-opacity") &&
+      parseFloat(val) === 1
+    ) {
+      continue;
+    }
     if (prop === "stroke-dasharray" && val === "none") continue;
     if (prop === "fill" || prop === "stroke") val = mapColor(val);
     out.push(`${prop}:${val}`);
@@ -102,7 +108,7 @@ function cleanStyle(style) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* SVG -> cleaned inner markup                                                 */
+/* SVG -> cleaned inner markup                                                */
 /* -------------------------------------------------------------------------- */
 
 /** Removes editor cruft: the <?xml?> header, comments, <sodipodi:namedview>
@@ -144,9 +150,16 @@ function scrub(inner) {
   // Colors live either in a `style` (most icons) or as fill/stroke ATTRIBUTES
   // (some presets) — map both.
   s = s.replace(/style="([^"]*)"/g, (_, st) => `style="${cleanStyle(st)}"`);
-  s = s.replace(/\b(fill|stroke)="([^"]*)"/g, (_, attr, val) => `${attr}="${mapColor(val)}"`);
+  s = s.replace(
+    /\b(fill|stroke)="([^"]*)"/g,
+    (_, attr, val) => `${attr}="${mapColor(val)}"`,
+  );
   // Compact whitespace: collapse runs to one space, drop gaps between tags.
-  s = s.replace(/\s+/g, " ").replace(/\s*\/>/g, "/>").replace(/>\s+</g, "><").trim();
+  s = s
+    .replace(/\s+/g, " ")
+    .replace(/\s*\/>/g, "/>")
+    .replace(/>\s+</g, "><")
+    .trim();
   // Unwrap the layer <g> when it carries nothing (kept only when it has a
   // transform, e.g. the presets); a transform-bearing group stays.
   s = s.replace(/^<g>([\s\S]*)<\/g>$/, "$1").trim();
@@ -154,7 +167,7 @@ function scrub(inner) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Name resolution + cache                                                     */
+/* Name resolution + cache                                                    */
 /* -------------------------------------------------------------------------- */
 
 /** Filename stem -> absolute path, built once by scanning the icon subdirs. */
@@ -164,7 +177,8 @@ const fileIndex = (() => {
     const dir = join(ICONS_DIR, sub);
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
-      if (!f.endsWith(".svg") || f.includes(" copy")) continue; // skip dup exports
+      // Skip dup exports.
+      if (!f.endsWith(".svg") || f.includes(" copy")) continue;
       index[basename(f, ".svg")] = join(dir, f);
     }
   }
@@ -175,7 +189,7 @@ const cache = new Map();
 
 /** The cleaned icon for a name (= the SVG file stem): `{ inner, viewBox }`, or
  *  null if unknown. Cached. The toolbar (config/menu.yaml) and menubar
- *  (ts/core/menus.ts) use the file stems directly, so no name aliasing is needed. */
+ *  (ts/core/menus.ts) use the file stems directly, no aliasing needed. */
 function iconFor(name) {
   if (cache.has(name)) return cache.get(name);
   const file = fileIndex[name];
@@ -192,7 +206,8 @@ function iconFor(name) {
 }
 
 /** Shown when a name resolves to no file — a small themed dot. */
-const FALLBACK = `<circle fill="var(--fdg-color-text-muted)" cx="12" cy="12" r="3"/>`;
+const FALLBACK =
+  `<circle fill="var(--fdg-color-text-muted)" cx="12" cy="12" r="3"/>`;
 
 /**
  * Returns a full <svg> string for an icon name (or a fallback dot).

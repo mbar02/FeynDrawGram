@@ -29,7 +29,7 @@ use wasm_bindgen::prelude::*;
 use crate::events::{self, Subscribers};
 use crate::history::{
     self, backward_for_edge, backward_for_node, backward_for_path, backward_for_text, Command,
-    DroppedEdgeRef, GestureBuffer, ObjectChange, Patch, Removal,
+    Creation, DroppedEdgeRef, GestureBuffer, ObjectChange, Patch, Removal,
 };
 use crate::objects::{AlignX, AlignY, Edge, Node, PathObject, SceneObject, SceneObjects, Text};
 use crate::values::{
@@ -265,6 +265,33 @@ impl Scene {
         self.do_add_silent(object, index);
         self.record(Command::Created { snapshot, index });
         id
+    }
+
+    /// Adds several objects in ONE undoable action (e.g. paste), each appended
+    /// on top in order. Empty ids get fresh ones; non-empty ids are preserved
+    /// (so a pasted Path can keep references to its pasted edges, whose new ids
+    /// the caller assigned). Returns the final ids, in input order. Records a
+    /// single `CreatedMany` command so one undo removes the whole paste.
+    /// Takes the `SceneObjects` newtype (wasm-bindgen has no Vec<SceneObject>
+    /// ABI — same wrapper as `loadObjects`; on the TS side it's `SceneObject[]`).
+    #[wasm_bindgen(js_name = addObjects)]
+    pub fn add_objects(&mut self, objects: SceneObjects) -> Vec<String> {
+        let objects = objects.0;
+        let mut ids = Vec::with_capacity(objects.len());
+        let mut creations = Vec::with_capacity(objects.len());
+        for object in objects {
+            let mut object = object;
+            let id = self.ensure_id(&mut object);
+            let index = self.objects.len();
+            let snapshot = object.clone();
+            self.do_add_silent(object, index);
+            creations.push(Creation { snapshot, index });
+            ids.push(id);
+        }
+        if !creations.is_empty() {
+            self.record(Command::CreatedMany { creations });
+        }
+        ids
     }
 
     /// Removes the object with the given id; returns true if something was
@@ -789,6 +816,12 @@ impl Scene {
             Command::Created { snapshot, index } => {
                 self.do_add_silent(snapshot.clone(), *index);
             }
+            Command::CreatedMany { creations } => {
+                // Redo: re-add in forward order at the recorded indices.
+                for c in creations {
+                    self.do_add_silent(c.snapshot.clone(), c.index);
+                }
+            }
             Command::Removed { snapshot, .. } => {
                 let _ = self.do_remove_silent(snapshot.id());
             }
@@ -817,6 +850,13 @@ impl Scene {
         match command {
             Command::Created { snapshot, .. } => {
                 let _ = self.do_remove_silent(snapshot.id());
+            }
+            Command::CreatedMany { creations } => {
+                // Undo: remove in REVERSE order — the exact inverse of the add
+                // sequence (mirror of RemovedMany's undo).
+                for c in creations.iter().rev() {
+                    let _ = self.do_remove_silent(c.snapshot.id());
+                }
             }
             Command::Removed {
                 snapshot,

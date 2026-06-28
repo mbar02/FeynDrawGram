@@ -36,7 +36,11 @@
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";
-import type { Scene, SceneEvent, SceneObject } from "../../generated/wasm/engine.js";
+import type {
+  Scene,
+  SceneEvent,
+  SceneObject,
+} from "../../generated/wasm/engine.js";
 import { mapsToObjects } from "../svg-renderer.js";
 import type { ViewState, ViewStateData } from "../view-state.js";
 import { intersectAll } from "./intersect.js";
@@ -48,7 +52,7 @@ export interface SnapPoint {
   readonly point: Point;
   /** "object" = a feature of one object; "intersection" = crossing of lines. */
   readonly kind: "object" | "intersection";
-  /** Ids of the objects this point depends on (drop the point when one dies). */
+  /** Ids of objects this point depends on (drop the point when one dies). */
   readonly deps: readonly string[];
   readonly label?: string;
   /** View zoom below which this point is ignored at query time (inherited by
@@ -108,7 +112,7 @@ export class SnapStore {
     return this.lines;
   }
 
-  /* -------- incremental maintenance ---------------------------------------- */
+  /* -------- incremental maintenance --------------------------------------- */
 
   private onSceneEvent(e: SceneEvent): void {
     if (e.kind === "added") {
@@ -139,7 +143,7 @@ export class SnapStore {
     this.addObject(mapsToObjects(raw) as SceneObject);
   }
 
-  /** Adds one object's contributions (filtered by the view's objectSnap flags). */
+  /** Adds an object's contributions (filtered by the view's objectSnap). */
   private addObject(obj: SceneObject): void {
     const view: ViewStateData = this.viewState.get();
     const { p0, p1 } = targetsForObject(obj, view, this.scene);
@@ -188,7 +192,7 @@ export class SnapStore {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Small helpers                                                               */
+/* Small helpers                                                              */
 /* -------------------------------------------------------------------------- */
 
 /** Conditional-field construction (exactOptionalPropertyTypes-safe). */
@@ -209,7 +213,10 @@ function makePoint(
 }
 
 /** The stricter (max) of two optional zoom gates; undefined = no gate. */
-function maxGate(a: number | undefined, b: number | undefined): number | undefined {
+function maxGate(
+  a: number | undefined,
+  b: number | undefined,
+): number | undefined {
   if (a === undefined) return b;
   if (b === undefined) return a;
   return Math.max(a, b);

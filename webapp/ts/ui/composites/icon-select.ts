@@ -26,7 +26,7 @@ export interface IconOption<V extends string> {
 
 interface IconSelectOpts {
   placeholder?: string;
-  /** One-shot "apply" menu: the trigger stays on the placeholder after a pick. */
+  /** One-shot "apply" menu: trigger stays on the placeholder after a pick. */
   oneShot?: boolean;
 }
 
@@ -35,7 +35,7 @@ export interface IconSelectHandle<V extends string> {
   setValue(v: V | null): void;
 }
 
-/** A span holding the inline SVG for an icon name (empty when unknown/omitted). */
+/** A span with the inline SVG for an icon name (empty if unknown). */
 function iconSpan(name: string | undefined): HTMLElement {
   const span = document.createElement("span");
   span.className = "fdg-iconselect__icon";
@@ -68,7 +68,9 @@ export function iconSelect<V extends string>(
 
   const renderTrigger = (): void => {
     trigger.replaceChildren();
-    const sel = opts.oneShot ? null : options.find((o) => o.value === value) ?? null;
+    const sel = opts.oneShot
+      ? null
+      : options.find((o) => o.value === value) ?? null;
     trigger.appendChild(iconSpan(sel?.icon));
     const label = document.createElement("span");
     label.className = "fdg-iconselect__label";
@@ -86,7 +88,9 @@ export function iconSelect<V extends string>(
       const li = document.createElement("li");
       li.className = "fdg-iconselect__option";
       li.setAttribute("role", "option");
-      if (!opts.oneShot && o.value === value) li.setAttribute("aria-selected", "true");
+      if (!opts.oneShot && o.value === value) {
+        li.setAttribute("aria-selected", "true");
+      }
       li.appendChild(iconSpan(o.icon));
       const label = document.createElement("span");
       label.className = "fdg-iconselect__label";

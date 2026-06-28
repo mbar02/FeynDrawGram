@@ -2,7 +2,7 @@
  * ui/menubar.ts — Behavior for the STATIC menu markup
  * -----------------------------------------------------------------------------
  * The menubar buttons and dropdown panels are written into index.html AT BUILD
- * TIME by build/codegen.mjs. This module does NOT build any menu markup; it only
+ * TIME by build/codegen.mjs. This module does NOT build menu markup; it only
  * attaches behavior to what is already in the DOM:
  *   - open/close the dropdown for a top-level button;
  *   - run the action bound to a clicked entry (via the typed ActionMap);
@@ -113,7 +113,8 @@ export class MenuBar {
   private handleEntryClick = (ev: Event): void => {
     // Header entries have no [data-entry] and pointer-events:none, so they are
     // naturally ignored here.
-    const entry = (ev.target as HTMLElement).closest<HTMLElement>("[data-entry]");
+    const entry =
+      (ev.target as HTMLElement).closest<HTMLElement>("[data-entry]");
     if (!entry) return;
     this.trigger(entry.dataset.entry!);
     this.close();
@@ -129,14 +130,15 @@ export class MenuBar {
       this.applyRadioState();
     }
 
-    // action.action is an ActionKey and `actions` is Record<ActionKey, Handler>,
+    // action.action is an ActionKey; `actions` is Record<ActionKey, Handler>,
     // so the handler is guaranteed to exist (checked by the compiler).
     this.actions[action.action](action.value);
   }
 
   /** Applies the in-memory radio state to the static dropdown entries. */
   private applyRadioState(): void {
-    const radios = this.layer.querySelectorAll<HTMLElement>("[data-radio-group]");
+    const radios =
+      this.layer.querySelectorAll<HTMLElement>("[data-radio-group]");
     radios.forEach((el) => {
       const group = el.dataset.radioGroup!;
       const chosen = this.radioState.get(group);
@@ -160,7 +162,7 @@ export class MenuBar {
 
   private handleKeydown = (ev: KeyboardEvent): void => {
     // Don't hijack keys while the user is typing into a field: Delete, Ctrl+Z,
-    // etc. belong to that input (and deleting the selected object out from under
+    // etc. belong to the input (and deleting the selected object out from under
     // an open property editor would be nasty).
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -185,7 +187,7 @@ export class MenuBar {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Shortcut helpers                                                            */
+/* Shortcut helpers                                                           */
 /* -------------------------------------------------------------------------- */
 
 /** Normalizes a combo string (order + casing) for comparison. */

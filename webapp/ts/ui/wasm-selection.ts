@@ -29,6 +29,7 @@ import type {
   SelectedObject,
   SelectionModel,
 } from "./propertypanel.js";
+import { ARROW_FILLING, ARROW_STROKE } from "../core/defaults.js";
 import { mapsToObjects } from "./svg-renderer.js";
 
 /* -------------------------------------------------------------------------- */
@@ -80,9 +81,21 @@ export class WasmSelectionModel implements SelectionModel {
       const patch = { [fieldKey]: value } as Record<string, PropValue>;
 
       switch (obj.type) {
-        case "node":
+        case "node": {
+          // Switching a node's shape TO "arrow" also resets it to the arrow
+          // look (no stroke, black fill) — but only on the transition, so a
+          // later stroke/fill tweak on an existing arrow isn't clobbered.
+          if (
+            fieldKey === "shape" &&
+            isArrowShape(value) &&
+            !isArrowShape((obj as { shape?: PropValue }).shape)
+          ) {
+            patch.stroke = ARROW_STROKE as unknown as PropValue;
+            patch.filling = ARROW_FILLING as unknown as PropValue;
+          }
           this.scene.updateNode(id, patch as unknown as NodePatch);
           break;
+        }
         case "edge":
           this.scene.updateEdge(id, patch as unknown as EdgePatch);
           break;
@@ -126,6 +139,15 @@ export class WasmSelectionModel implements SelectionModel {
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
+
+/** True when `v` is a value whose `kind` discriminant is "arrow". */
+function isArrowShape(v: unknown): boolean {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    (v as { kind?: unknown }).kind === "arrow"
+  );
+}
 
 /**
  * Reads the id from a SceneObject. The wasm-pack-generated SceneObject is a

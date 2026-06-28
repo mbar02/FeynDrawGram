@@ -42,7 +42,7 @@ import { buildEdgePreview, type EdgePreviewInput } from "../svg-renderer.js";
  *  click. Matches NodeTool's threshold. */
 const EDGE_DRAG_THRESHOLD = 2;
 
-/** Opacity of the live preview, so it reads as a ghost rather than a real edge. */
+/** Preview opacity, so it reads as a ghost rather than a real edge. */
 const PREVIEW_OPACITY = "0.7";
 
 export class EdgeTool implements ToolHandler {
@@ -78,7 +78,8 @@ export class EdgeTool implements ToolHandler {
   }
 
   onPointerDown(p: Point, ev: PointerEvent): void {
-    if (ev.button !== 0 || ev.ctrlKey) return; // left button only (Ctrl+click = context-menu click)
+    // Left button only (Ctrl+click = context-menu click).
+    if (ev.button !== 0 || ev.ctrlKey) return;
     this.downPos = p;
     this.lastPointer = p;
     if (this.start === null) {
@@ -145,7 +146,7 @@ export class EdgeTool implements ToolHandler {
     this.cancel();
   }
 
-  /* -------- internals ------------------------------------------------------ */
+  /* -------- internals ----------------------------------------------------- */
 
   /** Creates the edge `a → b` from the draft, inserted at the BOTTOM of the
    *  stacking order (under the nodes/text it connects) — one undo step. */
@@ -173,13 +174,16 @@ export class EdgeTool implements ToolHandler {
     this.startPlacedThisPress = false;
   }
 
-  /* -------- preview -------------------------------------------------------- */
+  /* -------- preview ------------------------------------------------------- */
 
   private refreshGhost(): void {
     if (!this.activeTool || this.start === null || this.lastPointer === null) {
       return;
     }
-    const el = buildEdgePreview(this.scene, this.edgeInput(this.start, this.lastPointer));
+    const el = buildEdgePreview(
+      this.scene,
+      this.edgeInput(this.start, this.lastPointer),
+    );
     el.setAttribute("opacity", PREVIEW_OPACITY);
     this.clearGhost();
     this.ghost.appendChild(el);

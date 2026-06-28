@@ -19,6 +19,8 @@ function byId<T extends HTMLElement>(id: string): T {
 /** The shell's main nodes. */
 export interface ShellRefs {
   app: HTMLElement;
+  /** The brand/logo; clicking it opens Help ▸ About. */
+  menubarBrand: HTMLElement;
   menubarItems: HTMLElement;
   menuLayer: HTMLElement;
   toolbar: HTMLElement;
@@ -58,6 +60,7 @@ export interface ShellRefs {
 export function queryShell(): ShellRefs {
   return {
     app: byId("fdg-app"),
+    menubarBrand: byId("fdg-menubar-brand"),
     menubarItems: byId("fdg-menubar-items"),
     menuLayer: byId("fdg-menu-layer"),
     toolbar: byId("fdg-toolbar"),

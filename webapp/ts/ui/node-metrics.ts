@@ -28,7 +28,7 @@ type NodeShape = Extract<SceneObject, { type: "node" }>["shape"];
  */
 export const MIN_NODE_INTERACTIVE_PX = HIT_STROKE_WIDTH_PX;
 
-/** Largest bounding dimension (full width OR height) of a node, in scene units. */
+/** Largest bounding dimension (width or height) of a node, scene units. */
 export function nodeMaxDim(shape: NodeShape): number {
   return shape.kind === "ellipse"
     ? Math.max(2 * shape.rx, 2 * shape.ry)

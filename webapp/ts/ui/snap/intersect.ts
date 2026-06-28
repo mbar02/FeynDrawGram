@@ -98,7 +98,7 @@ export function intersectAll(a: SnapTarget1D, b: SnapTarget1D): Point[] {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Generic polyline intersection (fallback for non-closed-form pairs)          */
+/* Generic polyline intersection (fallback for non-closed-form pairs)         */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -137,7 +137,7 @@ function segSegPoint(a1: Point, a2: Point, b1: Point, b2: Point): Point | null {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Pair implementations                                                        */
+/* Pair implementations                                                       */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -311,12 +311,14 @@ function circleRoots(origin: Point, dir: Point, arc: ArcTarget): Point[] {
     { x: origin.x + s1 * dir.x, y: origin.y + s1 * dir.y },
   ];
   // Tangency (disc ≈ 0) yields one root, not two coincident ones.
-  if (sqrtD > EPS) out.push({ x: origin.x + s2 * dir.x, y: origin.y + s2 * dir.y });
+  if (sqrtD > EPS) {
+    out.push({ x: origin.x + s2 * dir.x, y: origin.y + s2 * dir.y });
+  }
   return out;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Bezier intersections (subdivision + bisection)                              */
+/* Bezier intersections (subdivision + bisection)                             */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -430,7 +432,7 @@ function arcBezier(arc: ArcTarget, b: BezierTarget): Point[] {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Bezier × Bezier (recursive de Casteljau subdivision)                        */
+/* Bezier × Bezier (recursive de Casteljau subdivision)                       */
 /* -----------------------------------------------------------------------------
  * Two cubics have no cheap implicit form (implicitizing a cubic gives a
  * degree-9 polynomial), so the scalar `bezierZeros` trick used for line/arc ×
@@ -467,7 +469,9 @@ function splitCubic(c: Cubic, t: number): [Cubic, Cubic] {
 }
 
 /** Axis-aligned bbox of a cubic's control polygon (which bounds the curve). */
-function cubicBox(c: Cubic): { minX: number; minY: number; maxX: number; maxY: number } {
+function cubicBox(
+  c: Cubic,
+): { minX: number; minY: number; maxX: number; maxY: number } {
   let minX = c[0].x;
   let maxX = c[0].x;
   let minY = c[0].y;
@@ -492,8 +496,10 @@ function bezierBezier(a: BezierTarget, b: BezierTarget): Point[] {
   const samePt = (p: Point, q: Point): boolean =>
     Math.abs(p.x - q.x) < EPS && Math.abs(p.y - q.y) < EPS;
   if (
-    (samePt(a.p0, b.p0) && samePt(a.p1, b.p1) && samePt(a.p2, b.p2) && samePt(a.p3, b.p3)) ||
-    (samePt(a.p0, b.p3) && samePt(a.p1, b.p2) && samePt(a.p2, b.p1) && samePt(a.p3, b.p0))
+    (samePt(a.p0, b.p0) && samePt(a.p1, b.p1) &&
+      samePt(a.p2, b.p2) && samePt(a.p3, b.p3)) ||
+    (samePt(a.p0, b.p3) && samePt(a.p1, b.p2) &&
+      samePt(a.p2, b.p1) && samePt(a.p3, b.p0))
   ) {
     return [];
   }
@@ -558,7 +564,7 @@ function dedupeNearby(pts: Point[], dist: number): Point[] {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                     */
+/* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
 /** Order in which shapes appear in the dispatch table. */

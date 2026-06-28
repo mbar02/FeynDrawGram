@@ -24,13 +24,13 @@
      inkscape:deskcolor="#d1d1d1"
      inkscape:document-units="px"
      showgrid="true"
-     inkscape:zoom="25.073407"
-     inkscape:cx="13.261062"
-     inkscape:cy="18.605369"
-     inkscape:window-width="1728"
-     inkscape:window-height="1056"
+     inkscape:zoom="14.101968"
+     inkscape:cx="6.6302802"
+     inkscape:cy="10.459533"
+     inkscape:window-width="1496"
+     inkscape:window-height="910"
      inkscape:window-x="0"
-     inkscape:window-y="33"
+     inkscape:window-y="29"
      inkscape:window-maximized="0"
      inkscape:current-layer="layer1"
      showborder="false">
@@ -56,7 +56,7 @@
      inkscape:groupmode="layer"
      id="layer1">
     <circle
-       style="fill:#bf0000;stroke:#bf0000;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:stroke fill markers;fill-opacity:1;stroke-opacity:0.5"
+       style="fill:#bf0000;stroke:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:stroke fill markers;fill-opacity:1;stroke-opacity:0.5"
        id="path1"
        cx="12"
        cy="12"

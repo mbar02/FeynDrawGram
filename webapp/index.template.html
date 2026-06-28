@@ -8,18 +8,27 @@
      BUILD ARTIFACT (gitignored): edit THIS file, never index.html.
      ========================================================================= -->
 <html lang="en" data-theme="system">
-<head>
-  <meta charset="UTF-8" />
-
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-
-  <title>FeynDrawGram</title>
-
-  <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
-
-  <link rel="stylesheet" href="css/main.css" />
-</head>
+  <head>
+		<title>FeynDrawGram</title>
+    <meta charset="UTF-8" />
+		<meta name="keywords" content="feyndrawgram, feynman, diagram, diagrams, diagramma, qft, draw, latex, typst, tikz, cetz, svg, vectorial, cosmological, correlator">
+		<meta name="description" content="Modern web app for creating LaTeX and Typst code from Feynman diagrams.">
+		<meta name="author" content="Martino Barbieri, Luigi de Gennaro">
+    <meta name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+		<link rel="canonical" href="https://mbarbieri.it/feyndrawgram/">
+		<link rel="stylesheet" href="css/main.css">
+    <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
+		<noscript><link rel="stylesheet" href="assets/css/noscript.css"></noscript>
+		<!-- Google tag (gtag.js) -->
+		<!--script async="" src="https://www.googletagmanager.com/gtag/js?id=G-V8CDSFE6TV"></script>
+		<script>
+			window.dataLayer = window.dataLayer || [];
+			function gtag(){dataLayer.push(arguments);}
+			gtag('js', new Date());
+			gtag('config', 'G-V8CDSFE6TV');
+		</script-->
+	</head>
 
 <body>
   <div class="fdg-app" id="fdg-app" data-panel-open="false">
@@ -31,8 +40,10 @@
          browser sees them on load and ts/ui/menubar.ts only attaches
          behavior. Items are vertically aligned with the brand text.        -->
     <header class="fdg-menubar" id="fdg-menubar" role="menubar" aria-label="Main menu">
-      <span class="fdg-menubar__brand">
-        <img src="images/logo.svg" alt="FeynDrawGram" />
+      <span class="fdg-menubar__brand" id="fdg-menubar-brand"
+            role="button" tabindex="0"
+            title="About FeynDrawGram" aria-label="About FeynDrawGram">
+        <img src="images/logo.svg" alt="" />
         <span>FeynDrawGram</span>
       </span>
 

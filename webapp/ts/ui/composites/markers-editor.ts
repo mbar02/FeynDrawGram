@@ -19,7 +19,12 @@
 
 import type { CurveMarker } from "../../generated/wasm/engine.js";
 import type { CompositeEditor } from "./types.js";
-import { DEFAULT_FILLING, DEFAULT_STROKE } from "../../core/defaults.js";
+import {
+  ARROW_FILLING,
+  ARROW_STROKE,
+  DEFAULT_FILLING,
+  DEFAULT_STROKE,
+} from "../../core/defaults.js";
 import { createFillingEditor } from "./filling-editor.js";
 import { createStrokeEditor } from "./stroke-editor.js";
 import { createGlyphShapeEditor } from "./glyph-shape-editor.js";
@@ -86,7 +91,7 @@ export function createMarkersEditor(
 
     const isCollapsed = collapsed.has(marker);
 
-    // Header: index + reorder + remove. Clicking the title collapses/expands the
+    // Header: index + reorder + remove. Clicking the title toggles the
     // marker's body, so an edge with several markers stays manageable.
     const header = document.createElement("div");
     header.className = "fdg-composite__entry-header";
@@ -125,7 +130,14 @@ export function createMarkersEditor(
     // Shape (tagged-union editor, per-variant dimensions)
     const shapeEd = createGlyphShapeEditor(marker.shape);
     shapeEd.onChange((s) => {
-      current[idx] = { ...current[idx]!, shape: s };
+      const prev = current[idx]!;
+      // Switching TO "arrow" also resets it to the arrow look (no stroke,
+      // black fill); only on the transition, so an existing arrow's tweaks
+      // aren't clobbered when its dimensions change.
+      const toArrow = s.kind === "arrow" && prev.shape.kind !== "arrow";
+      current[idx] = toArrow
+        ? { ...prev, shape: s, stroke: ARROW_STROKE, filling: ARROW_FILLING }
+        : { ...prev, shape: s };
       emit();
     });
     entry.appendChild(compositeRow("Shape", shapeEd.element));
@@ -149,7 +161,10 @@ export function createMarkersEditor(
     // Placement on curve
     const pos = numberInput(marker.position, { step: 1 });
     pos.addEventListener("change", () => {
-      current[idx] = { ...current[idx]!, position: readNumber(pos, current[idx]!.position) };
+      current[idx] = {
+        ...current[idx]!,
+        position: readNumber(pos, current[idx]!.position),
+      };
       emit();
     });
     entry.appendChild(compositeRow("Position %", pos));
@@ -166,24 +181,33 @@ export function createMarkersEditor(
 
     const off = numberInput(marker.angleOffset, { step: 1 });
     off.addEventListener("change", () => {
-      current[idx] = { ...current[idx]!, angleOffset: readNumber(off, current[idx]!.angleOffset) };
+      current[idx] = {
+        ...current[idx]!,
+        angleOffset: readNumber(off, current[idx]!.angleOffset),
+      };
       emit();
     });
     entry.appendChild(compositeRow("Angle offset", off));
 
     // Shift from the on-curve anchor. With "Orient to tangent" ON the axes
-    // rotate with the curve (X along the tangent, Y along the normal); OFF, they
+    // rotate with the curve (X along tangent, Y along normal); OFF, they
     // are the standard scene axes. (See renderInlineMarker in svg-renderer.ts.)
     const shx = numberInput(marker.shiftX ?? 0, { step: 0.5 });
     shx.addEventListener("change", () => {
-      current[idx] = { ...current[idx]!, shiftX: readNumber(shx, current[idx]!.shiftX ?? 0) };
+      current[idx] = {
+        ...current[idx]!,
+        shiftX: readNumber(shx, current[idx]!.shiftX ?? 0),
+      };
       emit();
     });
     entry.appendChild(compositeRow("Shift X", shx));
 
     const shy = numberInput(marker.shiftY ?? 0, { step: 0.5 });
     shy.addEventListener("change", () => {
-      current[idx] = { ...current[idx]!, shiftY: readNumber(shy, current[idx]!.shiftY ?? 0) };
+      current[idx] = {
+        ...current[idx]!,
+        shiftY: readNumber(shy, current[idx]!.shiftY ?? 0),
+      };
       emit();
     });
     entry.appendChild(compositeRow("Shift Y", shy));

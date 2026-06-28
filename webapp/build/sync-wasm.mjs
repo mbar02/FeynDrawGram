@@ -80,7 +80,8 @@ function main() {
   }
 
   console.log(
-    `sync-wasm: copied ${fileCount} files + ${dirCount} subtrees into js/generated/wasm/`,
+    `sync-wasm: copied ${fileCount} files + ${dirCount} subtrees into ` +
+      `js/generated/wasm/`,
   );
 }
 

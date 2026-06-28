@@ -17,7 +17,9 @@ import {
 type Kind = Multiplicity["kind"];
 
 function defaultFor(kind: Kind): Multiplicity {
-  return kind === "single" ? { kind: "single" } : { kind: "double", spacing: 4 };
+  return kind === "single"
+    ? { kind: "single" }
+    : { kind: "double", spacing: 4 };
 }
 
 export function createMultiplicityEditor(

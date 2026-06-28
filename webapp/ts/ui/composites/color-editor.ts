@@ -14,7 +14,7 @@
  *
  * Commit convention (matches the panel-wide rule, see controls.ts):
  *   - palette swatch / eyedropper  → commit immediately (a click IS the edit);
- *   - alpha slider                 → live-preview on `input`, commit on `change`
+ *   - alpha slider                 → preview on `input`, commit on `change`
  *                                    (pointer release);
  *   - RGBA / CMYKA text fields      → commit on `change` (Enter or blur), never
  *                                    per-keystroke.
@@ -39,6 +39,7 @@ import {
   toRgbaString,
 } from "../../core/color.js";
 import type { CompositeEditor } from "./types.js";
+import { ICON_SVG } from "../../generated/icons.gen.js";
 
 /* The EyeDropper API isn't reliably present in the TS DOM lib across versions,
  * so we read it off the global through an unknown cast — no global
@@ -92,7 +93,7 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
 
   /* ---- Draft mutation + commit ------------------------------------------ */
 
-  /** Updates the draft, repaints the swatch + popover fields; optionally commits. */
+  /** Updates the draft, repaints swatch + fields; optionally commits. */
   function setDraft(c: Color, commit: boolean): void {
     draft = { ...c };
     paintSwatch();
@@ -137,7 +138,9 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
     // its click can toggle the popover closed instead of double-handling.
     onDocPointer = (e: PointerEvent): void => {
       const t = e.target as Node;
-      if (popover && !popover.contains(t) && !swatch.contains(t)) closePopover();
+      if (popover && !popover.contains(t) && !swatch.contains(t)) {
+        closePopover();
+      }
     };
     onDocKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") closePopover();
@@ -147,7 +150,9 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
   }
 
   function closePopover(): void {
-    if (onDocPointer) document.removeEventListener("pointerdown", onDocPointer, true);
+    if (onDocPointer) {
+      document.removeEventListener("pointerdown", onDocPointer, true);
+    }
     if (onDocKey) document.removeEventListener("keydown", onDocKey, true);
     onDocPointer = null;
     onDocKey = null;
@@ -224,7 +229,8 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
     input.value = kind === "rgba" ? toRgbaString(draft) : formatCmyka(draft);
     input.spellcheck = false;
     input.addEventListener("change", () => {
-      const parsed = kind === "rgba" ? parseColor(input.value) : parseCmyka(input.value);
+      const parsed =
+        kind === "rgba" ? parseColor(input.value) : parseCmyka(input.value);
       if (parsed) setDraft(parsed, true);
       else syncFields(); // reject: restore the last valid value
     });
@@ -241,7 +247,13 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "fdg-color-eyedropper";
-    btn.textContent = "Sample drawn color";
+    const icon = document.createElement("span");
+    icon.className = "fdg-color-eyedropper__icon";
+    const svg = ICON_SVG["dropper"];
+    if (svg) icon.innerHTML = svg;
+    const label = document.createElement("span");
+    label.textContent = "Sample drawn color";
+    btn.append(icon, label);
     btn.addEventListener("click", () => {
       void new Ctor()
         .open()

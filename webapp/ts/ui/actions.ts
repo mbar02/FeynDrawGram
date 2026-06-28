@@ -2,7 +2,7 @@
  * ui/actions.ts — Typed action map for menu commands
  * -----------------------------------------------------------------------------
  * Each menu entry names an action via a key (ts/core/menus.ts). Here we bind
- * every key to a real function. The map type is Record<ActionKey, ActionHandler>,
+ * every key to a function. The map type is Record<ActionKey, ActionHandler>,
  * so the compiler guarantees:
  *   - every action key used in the menus has a handler;
  *   - there are no handlers for keys that no menu uses.
@@ -16,6 +16,7 @@ import type { Scene, SceneObject } from "../generated/wasm/engine.js";
 import { APP_VERSION } from "../core/version.js";
 import { openModal, showMessage, showError } from "./dialog.js";
 import { convertV1, looksLikeV1 } from "./import-v1.js";
+import { copySelection, cutSelection, preparePaste } from "./clipboard.js";
 import {
   diagramHasPatternFills,
   exportJson,
@@ -54,12 +55,15 @@ export interface ViewActions {
 export interface ActionDeps {
   theme: ThemeController;
   /** The WASM scene — undo/redo and selection deletion go straight to it; the
-   *  scene emits events so the renderer and selection model update themselves. */
+   *  scene emits events so renderer and selection model update themselves. */
   scene: Scene;
   /** The live scene SVG group — exports clone it into a standalone figure. */
   sceneGroup: SVGGElement;
   /** Viewport commands (View menu + the File ▸ New/Open view reset). */
   view: ViewActions;
+  /** Starts paste placement: the prepared objects follow the cursor until a
+   *  click drops them. Wired to CanvasInput.beginPastePlacement in main.ts. */
+  startPaste: (objects: SceneObject[]) => void;
 }
 
 /**
@@ -87,28 +91,75 @@ export function buildActions(deps: ActionDeps): ActionMap {
       const ids = deps.scene.getSelection();
       if (ids.length > 0) deps.scene.removeObjects(ids);
     },
+    "edit.cut": () => {
+      cutSelection(deps.scene);
+    },
+    "edit.copy": () => {
+      copySelection(deps.scene);
+    },
+    "edit.paste": () => {
+      const objects = preparePaste();
+      if (objects.length > 0) deps.startPaste(objects);
+    },
     // TikZ/CeTZ are NOT direct code exports: each opens a help window
     // explaining how to include the exported figure in that language.
-    "export.tikz": () => {
+    "export.cetz": () => {
       void showMessage(
-        "Use in LaTeX (TikZ)",
-        helpNode(
-          "FeynDrawGram doesn't generate TikZ code. Export the diagram as PDF " +
-            "(Export ▸ PDF) or SVG, then include it in your LaTeX document:",
-          "\\usepackage{graphicx}\n% ...\n\\includegraphics[width=0.5\\linewidth]{diagram.pdf}",
-          "To include an SVG directly use \\usepackage{svg} and " +
-            "\\includesvg{diagram} (requires Inkscape), or convert the SVG to PDF first.",
+        "Use in Typst",
+        msgNode(
+          "fdg-modal__help",
+          [
+            'text',
+"Exporting CeTZ code is extremely inefficient, as it would require sampling "+
+"many curves, resulting in unreadable code that is difficult to modify by "+
+"hand."
+          ],[
+            'text',
+"A package to quickly handle importing into Typst will be available soon. For "+
+"now, we suggest exporting to SVG and importing the image using:"
+          ],
+          [
+            'code',
+            '#image("diagram.svg", width: 50%)'
+          ],
+          [
+            'text',
+"SVG keeps the figure vector (crisp at any size); PNG is a raster fallback."
+          ]
         ),
       );
     },
-    "export.cetz": () => {
+    "export.tikz": () => {
       void showMessage(
-        "Use in Typst (CeTZ)",
-        helpNode(
-          "FeynDrawGram doesn't generate CeTZ code. Export the diagram as SVG " +
-            "(Export ▸ SVG) or PNG, then include it in your Typst document:",
-          '#image("diagram.svg", width: 50%)',
-          "SVG keeps the figure vector (crisp at any size); PNG is a raster fallback.",
+        "Use in LaTeX",
+        msgNode(
+          "fdg-modal__help",
+          [
+            'text',
+"Exporting TikZ code is extremely inefficient, as it would require sampling "+
+"many curves, resulting in unreadable code that is difficult to modify by "+
+"hand."
+          ],[
+            'text',
+"A package to quickly handle importing into LaTeX will be available soon. For "+
+"now, we suggest exporting to SVG and importing the image importing the package"
+          ],
+          [
+            'code',
+            '\\usepackage{svg}'
+          ],
+          [
+            'text',
+"into the preamble, and using:"
+          ],
+          [
+            'code',
+            '\\includesvg[width=0.5\\textwidth]{diagram}'
+          ],
+          [
+            'text',
+"SVG keeps the figure vector (crisp at any size); PNG is a raster fallback."
+          ]
         ),
       );
     },
@@ -129,10 +180,31 @@ export function buildActions(deps: ActionDeps): ActionMap {
     },
     "help.about": () => {
       void showMessage(
-        "About FeynDrawGram",
-        "FeynDrawGram — draw Feynman diagrams in the browser and export them " +
-          "to LaTeX (TikZ) and Typst (CeTZ).",
-      );
+        `About FeynDrawGram (v. ${APP_VERSION})`,
+        msgNode(
+          "",
+          [
+            'text',
+"Modern web app for creating LaTeX and Typst code from Feynman diagrams."
+          ],[
+            'text',
+"We would like to thank the following for their feedback, beta testing of the "+
+"app, and suggestions: "+
+"Leonardo Coscia, Luca Cremonesi, Edoardo Loiero, Luca Milanese"
+          ],[
+            'text',
+"If you spot a bug or want to propose an improvement, please feel free to "+
+"open an issue on "+
+"#href(\"https://github.com/mbar02/FeynDrawGram/issues\",\"GitHub\")."
+          ],[
+            'text',
+"By #href(\"https://mbarbieri.it\",\"Martino Barbieri\") "+
+"and Luigi de Gennaro"
+          ],[
+            'text',
+"#href(\"./LICENSE\",\"License\")"
+          ]
+      ));
     },
     "settings.setTheme": (value) => {
       if (value === "light" || value === "dark" || value === "system") {
@@ -173,7 +245,7 @@ async function runPdfExport(deps: ActionDeps): Promise<void> {
       title: "Pattern fills and PDF",
       body:
         "This diagram uses pattern fills. When printing to PDF, the browser " +
-        "rasterizes patterns — they won't stay vector in the resulting file. " +
+        "rasterizes patterns: they won't stay vector in the resulting file. " +
         "For a fully vector figure, use the SVG export instead.",
       buttons: [
         { id: "continue", label: "Print anyway", primary: true },
@@ -200,7 +272,9 @@ function hasUnsavedWork(scene: Scene): boolean {
 async function confirmDiscard(action: string): Promise<boolean> {
   const choice = await openModal({
     title: "Unsaved changes",
-    body: `${action} will replace the current diagram. Unsaved changes will be lost. Continue?`,
+    body:
+      `${action} will replace the current diagram. ` +
+      `Unsaved changes will be lost. Continue?`,
     buttons: [
       { id: "continue", label: "Continue", primary: true },
       { id: "cancel", label: "Cancel" },
@@ -212,7 +286,10 @@ async function confirmDiscard(action: string): Promise<boolean> {
 
 /** File ▸ New: empty document (objects + history wiped) and default framing. */
 async function runNew(deps: ActionDeps): Promise<void> {
-  if (hasUnsavedWork(deps.scene) && !(await confirmDiscard("Creating a new file"))) {
+  if (
+    hasUnsavedWork(deps.scene) &&
+    !(await confirmDiscard("Creating a new file"))
+  ) {
     return;
   }
   deps.scene.clear();
@@ -235,7 +312,7 @@ async function runOpen(deps: ActionDeps): Promise<void> {
       // deserializer; whatever they encoded may be lost on the next save.
       await showMessage(
         "Newer file version",
-        `This file was saved by FeynDrawGram ${project.futureVersion}, which is ` +
+        `This file was saved by FeynDrawGram ${project.futureVersion}, ` +
           `newer than this app (version ${APP_VERSION}). It will be loaded ` +
           `using version-${APP_VERSION} conventions: unknown fields are ` +
           `ignored, and anything they encoded may be missing or lost when ` +
@@ -307,19 +384,75 @@ function pickFile(accept: string): Promise<File | null> {
 }
 
 /**
- * Builds a modal body: an intro paragraph, a monospace code block, and an outro
- * paragraph. Used by the LaTeX/Typst "how to include the figure" windows.
+ * Check the string and convert \n into <br> and #href("url","text") into <a>.
+ * Returns DocumentFragment that can be appended to the DOM.
  */
-function helpNode(intro: string, code: string, outro: string): HTMLElement {
+function htmlFormat(content: string): HTMLParagraphElement {
+  const p = document.createElement("p");
+  // Regex search
+  const regex = /\n|#href\("([^"]+)"\s*,\s*"([^"]+)"\)/g;
+  
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(content)) !== null) {
+    // 1. Add simple text before the first match.
+    if (match.index > lastIndex) {
+      p.appendChild(
+        document.createTextNode(content.substring(lastIndex, match.index))
+      );
+    }
+
+    // 2. It check the match
+    if (match[0] === "\n") {
+      p.appendChild(document.createElement("br"));
+    } else {
+      // match[1]: URL, match[2]: text
+      const link = document.createElement("a");
+      link.href = match[1];
+      link.textContent = match[2];
+      link.target = "_blank";
+      link.rel = "noopener";
+      p.appendChild(link);
+    }
+
+    lastIndex = regex.lastIndex;
+  }
+
+  // 3. End of the text
+  if (lastIndex < content.length) {
+    p.appendChild(document.createTextNode(content.substring(lastIndex)));
+  }
+
+  return p;
+}
+
+/**
+ * Builds a modal body.
+ */
+type msgTuple = ['text'|'code', string];
+
+function msgNode(className: string, ...elements: msgTuple[]): HTMLElement {
   const div = document.createElement("div");
-  div.className = "fdg-modal__help";
-  const p1 = document.createElement("p");
-  p1.textContent = intro;
-  const pre = document.createElement("pre");
-  pre.className = "fdg-modal__code";
-  pre.textContent = code;
-  const p2 = document.createElement("p");
-  p2.textContent = outro;
-  div.append(p1, pre, p2);
+
+  div.className = className;
+
+  const nodes = elements.map(
+    ([type, content]) => {
+      if (type == 'text') {
+        const p = htmlFormat(content);
+        return p;
+      } else if (type == 'code') {
+        const pre = document.createElement("pre");
+        pre.className = "fdg-modal__code";
+        pre.textContent = content;
+        return pre;
+      } else {
+        const p = document.createElement("div");
+        return p;
+      }
+    }
+  )
+  div.append(...nodes);
   return div;
 }

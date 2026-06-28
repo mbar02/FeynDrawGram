@@ -43,5 +43,6 @@
      fill="#000000"
      pointer-events="none"
      id="ellipse17"
-     r="4" />
+     r="8"
+     style="stroke-width:2" />
 </svg>

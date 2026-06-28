@@ -11,12 +11,14 @@
  * ========================================================================== */
 
 import type { Scene, SceneObject } from "../../generated/wasm/engine.js";
+import type { Point } from "../../core/geometry.js";
 import { mapsToObjects } from "../svg-renderer.js";
 import type { RendererSelection } from "../svg-renderer.js";
 import type { ViewState } from "../view-state.js";
 import { computeHandles } from "./geometry.js";
 import { nodeInteractiveAtZoom } from "../node-metrics.js";
 import type { HandleDesc } from "./types.js";
+import { boxCorners, selectionVisualBox } from "./transform.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -29,12 +31,19 @@ export class HandleOverlay {
   private readonly unsubScene: () => void;
   private readonly unsubSel: () => void;
   private readonly unsubView: () => void;
+  /** When set, paint draws THIS transform frame instead of recomputing one —
+   *  the active drag feeds live (scaled/rotated) corners so the frame tracks
+   *  the cursor rather than snapping back to an axis-aligned box. */
+  private activeFrame: Point[] | null = null;
 
   constructor(
     private readonly scene: Scene,
     private readonly group: SVGGElement,
     private readonly selection: RendererSelection,
     private readonly viewState: ViewState,
+    /** The committed-scene group, queried for each object's drawn `getBBox`
+     *  when sizing the multi-selection transform frame. */
+    private readonly sceneGroup: SVGGElement,
   ) {
     const repaint = () => this.paint();
     const token = this.scene.subscribe(repaint);
@@ -50,11 +59,29 @@ export class HandleOverlay {
     this.unsubView();
   }
 
+  /** Overrides the painted frame for the duration of a transform drag; pass
+   *  null to release and repaint the normal handles/box. */
+  setActiveFrame(corners: Point[] | null): void {
+    this.activeFrame = corners;
+    this.paint();
+  }
+
   private paint(): void {
     this.group.replaceChildren();
 
+    if (this.activeFrame) {
+      this.renderTransformFrame(this.activeFrame);
+      return;
+    }
+
     const sel = this.selection.getSelection();
-    if (sel.length !== 1) return;
+    if (sel.length === 0) return;
+    // More than one selected → the resize/rotate transform box.
+    if (sel.length > 1) {
+      const box = selectionVisualBox(this.sceneGroup, sel.map((s) => s.id));
+      if (box) this.renderTransformFrame(boxCorners(box));
+      return;
+    }
 
     const id = sel[0]!.id;
     const allObjects = (Array.from(this.scene.listObjects()) as unknown[]).map(
@@ -140,5 +167,44 @@ export class HandleOverlay {
     c.setAttribute("cursor", "grab");
     c.setAttribute("pointer-events", "all");
     this.group.appendChild(c);
+  }
+
+  /**
+   * Draws the multi-selection transform frame: a dashed, faintly filled
+   * quadrilateral through `corners` (TL, TR, BR, BL) with a grab handle at
+   * each corner (tagged `data-xform-corner` so SelectTool can start a drag).
+   */
+  private renderTransformFrame(corners: Point[]): void {
+    const zoom = this.viewState.get().zoom;
+    const r = HANDLE_R_PX / zoom;
+    const sw = HANDLE_SW_PX / zoom;
+
+    const poly = document.createElementNS(SVG_NS, "polygon");
+    poly.setAttribute("points", corners.map((c) => `${c.x},${c.y}`).join(" "));
+    poly.setAttribute(
+      "fill",
+      "var(--fdg-color-accent-soft, rgba(76,139,245,0.12))",
+    );
+    poly.setAttribute("fill-opacity", "0.5");
+    poly.setAttribute("stroke", "var(--fdg-color-accent)");
+    poly.setAttribute("stroke-width", String(sw));
+    poly.setAttribute("stroke-dasharray", `${r * 1.2} ${r * 0.8}`);
+    poly.setAttribute("pointer-events", "none");
+    this.group.appendChild(poly);
+
+    for (let i = 0; i < corners.length; i++) {
+      const c = corners[i]!;
+      const circ = document.createElementNS(SVG_NS, "circle");
+      circ.setAttribute("cx", String(c.x));
+      circ.setAttribute("cy", String(c.y));
+      circ.setAttribute("r", String(r));
+      circ.setAttribute("data-xform-corner", String(i));
+      circ.setAttribute("fill", "var(--fdg-color-canvas)");
+      circ.setAttribute("stroke", "var(--fdg-color-accent)");
+      circ.setAttribute("stroke-width", String(sw * 1.5));
+      circ.setAttribute("cursor", "grab");
+      circ.setAttribute("pointer-events", "all");
+      this.group.appendChild(circ);
+    }
   }
 }

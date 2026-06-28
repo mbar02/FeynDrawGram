@@ -24,16 +24,30 @@
  * selecting it (`highlightObject`, same mechanism as the Path edge-list).
  * ========================================================================== */
 
-import type { Scene, SceneEvent, SceneObject } from "../generated/wasm/engine.js";
+import type {
+  Scene,
+  SceneEvent,
+  SceneObject,
+} from "../generated/wasm/engine.js";
 import { mapsToObjects } from "./svg-renderer.js";
 import { makeListReorderable } from "./dnd-reorder.js";
 import type { WasmSelectionModel } from "./wasm-selection.js";
 
 /** Inline eye icons (open / crossed) for the visibility toggle. */
 const EYE_STROKE =
-  'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
-const EYE_OPEN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path ${EYE_STROKE} d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle ${EYE_STROKE} cx="12" cy="12" r="3"/></svg>`;
-const EYE_CLOSED = `<svg viewBox="0 0 24 24" aria-hidden="true"><path ${EYE_STROKE} d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle ${EYE_STROKE} cx="12" cy="12" r="3"/><line ${EYE_STROKE} x1="4" y1="20" x2="20" y2="4"/></svg>`;
+  'fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round"';
+const EYE_OPEN =
+  `<svg viewBox="0 0 24 24" aria-hidden="true">` +
+  `<path ${EYE_STROKE} d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/>` +
+  `<circle ${EYE_STROKE} cx="12" cy="12" r="3"/>` +
+  `</svg>`;
+const EYE_CLOSED =
+  `<svg viewBox="0 0 24 24" aria-hidden="true">` +
+  `<path ${EYE_STROKE} d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/>` +
+  `<circle ${EYE_STROKE} cx="12" cy="12" r="3"/>` +
+  `<line ${EYE_STROKE} x1="4" y1="20" x2="20" y2="4"/>` +
+  `</svg>`;
 
 export class LayersPanel {
   private readonly subscriptionToken: number;
@@ -85,8 +99,8 @@ export class LayersPanel {
 
     // The scene Vec is the stacking order (first = back, last = front). Show it
     // REVERSED so the top row is the front-most object (Photoshop/Figma/
-    // Inkscape convention). `ordered` holds this displayed (front→back) order so
-    // reorder()'s drag indices line up with the visible rows.
+    // Inkscape convention). `ordered` holds this displayed (front→back)
+    // order so reorder()'s drag indices line up with the visible rows.
     objects.reverse();
     this.ordered = objects;
 

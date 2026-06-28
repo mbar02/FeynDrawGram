@@ -30,11 +30,25 @@
 import type { Point } from "../core/geometry.js";
 
 /* -------------------------------------------------------------------------- */
-/* Types                                                                       */
+/* Types                                                                      */
 /* -------------------------------------------------------------------------- */
 
 /** Which grid family acts as a snap target (only one at a time). */
 export type GridSnapMode = "none" | "fine" | "coarse";
+
+/** Named paper sizes for the page preview. "custom" carries no fixed size —
+ *  the user sets pageWidth / pageHeight directly. */
+export type PagePreset = "a4" | "a3" | "uslegal" | "custom";
+
+/** Fixed dimensions, in POINTS, for the named (non-custom) page presets. */
+export const PAGE_PRESETS: Record<
+  Exclude<PagePreset, "custom">,
+  { w: number; h: number }
+> = {
+  a4:      { w: 595, h: 842 },  // 210 × 297 mm @ 72 dpi
+  a3:      { w: 842, h: 1191 }, // 297 × 420 mm @ 72 dpi
+  uslegal: { w: 612, h: 1008 }, // 8.5 × 14 in @ 72 dpi
+};
 
 /**
  * Independent toggles for scene-derived snap targets. Each flag enables a
@@ -51,7 +65,7 @@ export interface ObjectSnapFlags {
   /** Start and end points of every Edge. */
   edgeEndpoints: boolean;
   /** Midpoint of the chord (straight line from start to end), for every Edge.
-   *  Wrong for arcs in the strict geometric sense but useful as a quick anchor. */
+   *  Wrong for arcs geometrically, but useful as a quick anchor. */
   edgeMidpoints: boolean;
   /** Center of the SUPPORTING CIRCLE of each arc edge — the point the arc
    *  curves around. ONLY for edges with Curvature::Arc and non-zero
@@ -93,8 +107,15 @@ export interface ViewStateData {
   pan: Point;
   /** Whether the grid is drawn on the canvas (independent from snap). */
   gridVisible: boolean;
-  /** Whether the A4 page outline is drawn on the canvas (background only). */
+  /** Whether the page outline is drawn on the canvas (background only). */
   pagePreview: boolean;
+  /** Current paper-size preset for the page preview. */
+  pagePreset: PagePreset;
+  /** Page width in POINTS. Matches PAGE_PRESETS for a named preset; set by the
+   *  user when the preset is "custom". */
+  pageWidth: number;
+  /** Page height in POINTS (see pageWidth). */
+  pageHeight: number;
   /** Fine grid step, in scene units. FIXED at 11.9 (≈ 1/6 inch at 72 dpi). */
   gridFineStep: number;
   /** Coarse grid step, in scene units. FIXED at 59.5 (= 5 × fine step). */
@@ -108,7 +129,7 @@ export interface ViewStateData {
 // (`SNAP_RADIUS_PX` in ui/snap/engine.ts), so it left ViewState entirely.
 
 /* -------------------------------------------------------------------------- */
-/* Defaults and limits                                                         */
+/* Defaults and limits                                                        */
 /* -------------------------------------------------------------------------- */
 
 /** Minimum allowed zoom factor. Below this, dezooming is capped. */
@@ -122,10 +143,11 @@ export const ZOOM_MAX = 20;
  *  browser's app data instead). */
 const STORAGE_KEY = "fdg.viewState.v2.0.0";
 
-/** Width of the A4 page preview, in scene units (72 dpi: 595 × 842). */
-export const PAGE_WIDTH = 595;
-/** Height of the A4 page preview, in scene units (72 dpi: 595 × 842). */
-export const PAGE_HEIGHT = 842;
+/** Default page size (A4), in points. The live size lives in ViewState
+ *  (pageWidth / pageHeight); these are the initial values. */
+export const PAGE_WIDTH = PAGE_PRESETS.a4.w;
+/** Default page height (A4), in points (see PAGE_WIDTH). */
+export const PAGE_HEIGHT = PAGE_PRESETS.a4.h;
 
 /** Initial state used on first load (or when stored state is unreadable). */
 const DEFAULTS: ViewStateData = {
@@ -133,6 +155,9 @@ const DEFAULTS: ViewStateData = {
   pan: { x: 0, y: 0 },
   gridVisible: true,
   pagePreview: true,
+  pagePreset: "a4",
+  pageWidth: PAGE_PRESETS.a4.w,
+  pageHeight: PAGE_PRESETS.a4.h,
   // Grid steps are FIXED. The 11.9 / 59.5 pair (= 1/6 inch and 5/6 inch
   // at 72 dpi) gives a clean 5:1 ratio that lines up with multiples of
   // pt and keeps the visible spacing comfortable on a typical viewport.
@@ -156,7 +181,7 @@ const DEFAULTS: ViewStateData = {
 };
 
 /* -------------------------------------------------------------------------- */
-/* Store                                                                       */
+/* Store                                                                      */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -180,7 +205,7 @@ export class ViewState {
     this.state = loadFromStorage() ?? DEFAULTS;
   }
 
-  /** Returns the current state snapshot. Treat the returned object as immutable. */
+  /** Current state snapshot. Treat the returned object as immutable. */
   get(): ViewStateData {
     return this.state;
   }
@@ -220,7 +245,7 @@ export class ViewState {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                     */
+/* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -243,11 +268,27 @@ function loadFromStorage(): ViewStateData | null {
     // objectSnap flag like `nodeBorders`) are filled from the default instead
     // of being left undefined. This keeps an older persisted blob valid AND
     // forward-compatible without bumping the storage key on every addition.
+    // The page-size fields are validated leniently (a blob saved before they
+    // existed simply lacks them) and sanitized here, so they always end up as
+    // sensible values without a STORAGE_KEY bump that would reset every pref.
+    const o = parsed as unknown as Record<string, unknown>;
+    const preset: PagePreset =
+      o.pagePreset === "a4" ||
+      o.pagePreset === "a3" ||
+      o.pagePreset === "uslegal" ||
+      o.pagePreset === "custom"
+        ? o.pagePreset
+        : DEFAULTS.pagePreset;
+    const posNumber = (v: unknown, fallback: number): number =>
+      typeof v === "number" && Number.isFinite(v) && v > 0 ? v : fallback;
     return {
       ...DEFAULTS,
       ...parsed,
       pan: { ...DEFAULTS.pan, ...parsed.pan },
       objectSnap: { ...DEFAULTS.objectSnap, ...parsed.objectSnap },
+      pagePreset: preset,
+      pageWidth: posNumber(o.pageWidth, DEFAULTS.pageWidth),
+      pageHeight: posNumber(o.pageHeight, DEFAULTS.pageHeight),
     };
   } catch {
     return null;
@@ -279,7 +320,11 @@ function isViewStateData(v: unknown): v is ViewStateData {
   if (typeof o.pagePreview !== "boolean") return false;
   if (typeof o.gridFineStep !== "number") return false;
   if (typeof o.gridCoarseStep !== "number") return false;
-  if (o.gridSnap !== "none" && o.gridSnap !== "fine" && o.gridSnap !== "coarse") {
+  if (
+    o.gridSnap !== "none" &&
+    o.gridSnap !== "fine" &&
+    o.gridSnap !== "coarse"
+  ) {
     return false;
   }
   if (!o.objectSnap || typeof o.objectSnap !== "object") return false;

@@ -28,7 +28,7 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="5.007854"
-     inkscape:cx="20.667535"
+     inkscape:cx="20.467849"
      inkscape:cy="38.639305"
      inkscape:window-width="1496"
      inkscape:window-height="910"
@@ -40,8 +40,8 @@
      cx="12"
      cy="12"
      id="ellipse21"
-     r="3.5"
-     style="fill:#ffffff;stroke:#000000;stroke-width:1.5;stroke-linecap:round" />
+     r="7"
+     style="fill:#dfdfdf;stroke:#000000;stroke-width:3;stroke-linecap:round;fill-opacity:1" />
   <circle
      cx="12"
      cy="12"
@@ -49,6 +49,6 @@
      fill="#000000"
      pointer-events="none"
      id="ellipse16"
-     r="1.75"
-     style="stroke-width:0.7" />
+     r="3.5"
+     style="stroke-width:1.4" />
 </svg>

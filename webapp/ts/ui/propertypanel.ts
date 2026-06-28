@@ -58,7 +58,7 @@ export interface PanelContext {
   availableEdgeIds(): ReadonlyArray<string>;
   /** Highlight an edge on the canvas at half alpha WITHOUT selecting it (null
    *  clears). Used by the Path edge-list editor on row hover so the user can
-   *  see which edge a row refers to without switching the panel to that edge. */
+   *  see which edge a row refers to without switching the panel to it. */
   highlightEdge?(id: string | null): void;
 }
 
@@ -208,7 +208,9 @@ export class PropertyPanel {
   private renderCreation(type: "node" | "edge"): void {
     const hint = document.createElement("p");
     hint.className = "fdg-panel-hint";
-    hint.textContent = `New ${type}: these settings apply to the next one you draw, not to existing objects.`;
+    hint.textContent =
+      `New ${type}: these settings apply to the next one you draw, ` +
+      `not to existing objects.`;
     this.container.appendChild(hint);
 
     const values = this.draft.get(type);
@@ -490,7 +492,7 @@ const KINDED_COMPOSITE_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The value to SEED a field's editor with across a multi-selection. Usually just
+ * The value to SEED a field's editor with across a multi-selection. Often
  * the shared value (or MIXED). But for a tagged-union COMPOSITE whose objects
  * all share the same variant `kind` yet differ in that variant's parameters,
  * `sharedValue` returns MIXED — and the editor would then fall back to its
@@ -519,7 +521,8 @@ export function seedValue(
       representative = v;
       kind = k;
     } else if (k !== kind) {
-      return shared; // genuinely different variants -> keep MIXED (default seed)
+      // Genuinely different variants -> keep MIXED (default seed).
+      return shared;
     }
   }
   return representative ?? shared;
@@ -557,7 +560,12 @@ function valuesEqual(a: PropValue, b: PropValue): boolean {
   if (isColor(a) && isColor(b)) {
     return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
   }
-  if (typeof a === "object" && a !== null && typeof b === "object" && b !== null) {
+  if (
+    typeof a === "object" &&
+    a !== null &&
+    typeof b === "object" &&
+    b !== null
+  ) {
     return JSON.stringify(a) === JSON.stringify(b);
   }
   return a === b;
@@ -685,7 +693,7 @@ function readInput(def: FieldDef, el: HTMLElement): PropValue | undefined {
       return v === "" ? undefined : v;
     }
 
-    // "color" is handled by the composite popover picker (buildCompositeEditor),
+    // "color" is handled by the composite popover (buildCompositeEditor),
     // which commits via its own onChange — readInput is never called for it.
 
     // Composite fields are not inline-editable yet: nothing to read back.

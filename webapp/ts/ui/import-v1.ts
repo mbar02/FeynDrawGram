@@ -50,7 +50,7 @@ import type {
 import { WAVE_PHASE_START } from "../core/defaults.js";
 
 /* -------------------------------------------------------------------------- */
-/* The v1 document shape (only the fields the converter reads)                 */
+/* The v1 document shape (only the fields the converter reads)                */
 /* -------------------------------------------------------------------------- */
 
 interface V1Node {
@@ -127,7 +127,7 @@ export function looksLikeV1(doc: unknown): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Conversion                                                                  */
+/* Conversion                                                                 */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -168,7 +168,10 @@ function convertEdge(e: V1Edge): SceneObject {
   if (chord < 0.1) {
     x2 = x1;
     y2 = y1;
-    sagitta = curvature === 0 || Math.abs(curvature) < 2 ? 20 : Math.abs(curvature);
+    sagitta =
+      curvature === 0 || Math.abs(curvature) < 2
+        ? 20
+        : Math.abs(curvature);
     // CLOSED loop: v1 tadpoleAngle is radians, default -PI/2 (center straight
     // up). v2's loop `angle` is degrees with 0 = center up, related by
     // angle = tadpoleAngle + 90deg (so the default -PI/2 maps to 0, unchanged).
@@ -240,7 +243,11 @@ function convertEdge(e: V1Edge): SceneObject {
 /** A v1 arrow as a v2 marker: tip length s, total height 2·(s/2.5) = 0.8·s,
  *  filled with the edge color, no outline — exactly v1's `M 0 0 L -s ∓s/2.5…`
  *  silhouette expressed as the v2 `arrow` glyph. */
-function arrowMarker(e: V1Edge, position: number, angleOffset: number): CurveMarker {
+function arrowMarker(
+  e: V1Edge,
+  position: number,
+  angleOffset: number,
+): CurveMarker {
   const s = e.arrowSize ?? 10;
   return {
     shape: { kind: "arrow", width: s, height: 0.8 * s },
@@ -254,7 +261,7 @@ function arrowMarker(e: V1Edge, position: number, angleOffset: number): CurveMar
   };
 }
 
-/* -------- nodes & shapes --------------------------------------------------- */
+/* -------- nodes & shapes -------------------------------------------------- */
 
 function convertNode(n: V1Node): SceneObject {
   const r = n.radius ?? 5;
@@ -360,7 +367,7 @@ function fillingOf(n: V1Node): Filling {
   return { kind: "color", color: hexToColor(n.fillColor, 255) };
 }
 
-/* -------- labels ----------------------------------------------------------- */
+/* -------- labels ---------------------------------------------------------- */
 
 function convertLabel(l: V1Label): SceneObject {
   return {
@@ -376,7 +383,7 @@ function convertLabel(l: V1Label): SceneObject {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Small helpers                                                               */
+/* Small helpers                                                              */
 /* -------------------------------------------------------------------------- */
 
 /** "#rrggbb" → Color (alpha 1). Falls back to black (or the given grey). */

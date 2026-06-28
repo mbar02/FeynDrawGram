@@ -3,10 +3,11 @@
  * -----------------------------------------------------------------------------
  * Two layers of decoration live in the dedicated #fdg-grid SVG group:
  *
- *   1. The A4 page preview — a single <rect> 595×842 centered at scene
- *      origin (0,0), drawn UNDER the grid. Toggled by `viewState.pagePreview`.
- *      Purely visual: not selectable, not interactive, not a snap target.
- *      Its purpose is to show the user where the printed page will fall.
+ *   1. The page preview — a single <rect> sized to the current paper size
+ *      (`viewState.pageWidth`/`pageHeight`, in pt; A4/A3/US Legal/Custom),
+ *      centered at scene origin (0,0), drawn UNDER the grid. Toggled by
+ *      `viewState.pagePreview`. Purely visual: not selectable, not
+ *      interactive, not a snap target. Shows where the printed page falls.
  *
  *   2. The reference grid — a "fine" family and a "coarse" family, both
  *      drawn as SVG <pattern>s applied to two background <rect>s that cover
@@ -22,10 +23,11 @@
  * origin (0,0) — the grid lines pass through (0,0) and stay phase-stable
  * regardless of pan or zoom.
  *
- * Coverage: each background <rect> spans exactly the currently visible
- * viewport in scene coordinates, computed by inverting `sceneGroup.getCTM`
- * at the four corners of the SVG client rect. This way we don't paint
- * pattern tiles outside what's on screen.
+ * Coverage: each background <rect> spans the currently visible viewport in
+ * scene coordinates (plus a small margin). The visible rect is found by
+ * mapping the SVG client-rect corners through the SVG element's own (stable,
+ * viewBox-aware) CTM and then the inverse group transform read from the FRESH
+ * ViewState — so coverage is exact and never lags the pan/zoom we react to.
  *
  * Why grid + page live together. They share lifecycle (ViewState subscribe
  * + ResizeObserver), share the host group, and are pure decoration. Putting
@@ -33,11 +35,11 @@
  *
  * Independence from snap: this file only DRAWS. The snap engine reads
  * grid steps from ViewState and computes its own targets without going
- * through the DOM. The A4 page is not a snap target.
+ * through the DOM. The page rect is not a snap target.
  * ========================================================================== */
 
 import type { Point } from "../core/geometry.js";
-import { PAGE_HEIGHT, PAGE_WIDTH, type ViewState } from "./view-state.js";
+import type { ViewState } from "./view-state.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -68,9 +70,6 @@ export class CanvasGrid {
 
   constructor(
     private readonly svg: SVGSVGElement,
-    /** The transformed scene group, used only to read its CTM for the
-     *  visible-rect math (we don't append anything here). */
-    private readonly sceneGroup: SVGGElement,
     /** Our own group inside the SVG, parallel to #fdg-scene and #fdg-ghost. */
     private readonly gridGroup: SVGGElement,
     private readonly viewState: ViewState,
@@ -92,10 +91,7 @@ export class CanvasGrid {
     // clean rectangle below a ruled surface.
     this.pageRect = document.createElementNS(SVG_NS, "rect");
     this.pageRect.id = "fdg-pageRect";
-    this.pageRect.setAttribute("x", String(-PAGE_WIDTH / 2));
-    this.pageRect.setAttribute("y", String(-PAGE_HEIGHT / 2));
-    this.pageRect.setAttribute("width", String(PAGE_WIDTH));
-    this.pageRect.setAttribute("height", String(PAGE_HEIGHT));
+    // x/y/width/height are set in update() from the current page size.
     // White fill matches what a printed page looks like, with a faint
     // border to keep the rectangle visible even on a white canvas. Both
     // are themed through CSS variables so dark mode swaps cleanly.
@@ -133,7 +129,7 @@ export class CanvasGrid {
   }
 
   /* ------------------------------------------------------------------------ */
-  /* Internal                                                                  */
+  /* Internal                                                                 */
   /* ------------------------------------------------------------------------ */
 
   /**
@@ -145,6 +141,12 @@ export class CanvasGrid {
 
     // Per-element visibility: implemented via CSS
     this.svg.setAttribute("page-preview", s.pagePreview ? "true" : "false");
+    // Page rect: centered at the scene origin (0,0), sized to the current
+    // paper size (pt). Recomputed here so a preset/custom change applies live.
+    this.pageRect.setAttribute("x", String(-s.pageWidth / 2));
+    this.pageRect.setAttribute("y", String(-s.pageHeight / 2));
+    this.pageRect.setAttribute("width", String(s.pageWidth));
+    this.pageRect.setAttribute("height", String(s.pageHeight));
     const gridDisplay = s.gridVisible ? "" : "none";
     this.fineRect.style.display = gridDisplay;
     this.coarseRect.style.display = gridDisplay;
@@ -160,9 +162,7 @@ export class CanvasGrid {
     }
 
     // The grid rects cover only the visible scene rect to avoid emitting
-    // pattern tiles outside what's on screen. The page rect has fixed scene
-    // coords (centered at 0,0), so it's already correct from the
-    // constructor — nothing to update here for it.
+    // pattern tiles outside what's on screen. (The page rect was sized above.)
     const visible = this.visibleSceneRect();
     if (!visible) return;
     for (const r of [this.fineRect, this.coarseRect]) {
@@ -174,23 +174,47 @@ export class CanvasGrid {
   }
 
   /**
-   * Returns the visible rectangle in SCENE coordinates, by inverting the
-   * sceneGroup CTM at the four corners of the SVG client rect. We use all
-   * four corners and take the bounding box so the math handles any future
-   * non-axis-aligned transform safely (even if today we only translate+scale).
+   * Returns the visible rectangle in SCENE coordinates. We map the four
+   * corners of the SVG client rect into scene space in two steps:
+   *
+   *   1. client px → SVG USER units, through the SVG ELEMENT's own
+   *      `getScreenCTM()`. This matrix bakes in the `viewBox` +
+   *      `preserveAspectRatio` scaling, and — crucially — it is STABLE under
+   *      pan/zoom (those live on the inner groups, not on the <svg>), so it
+   *      never lags the state we are reacting to.
+   *   2. SVG user units → scene, through the inverse GROUP transform from the
+   *      FRESH ViewState: the group is `scale(zoom) translate(pan)`, i.e. a
+   *      user point `u` sits at scene `u / zoom − pan`.
+   *
+   * An earlier version derived everything from `getBoundingClientRect`/zoom
+   * alone, which silently ignored the viewBox scale (the SVG is 1000×700 user
+   * units, not pixels) and shrank coverage. An even earlier one read the inner
+   * group's `getScreenCTM`, which lagged a step on every wheel event (grid not
+   * covering the canvas). This combination is both viewBox-correct and
+   * lag-free. A 10% margin overscans so no edge tile is ever clipped.
    */
   private visibleSceneRect():
     | { x: number; y: number; w: number; h: number }
     | null {
+    const svgCtm = this.svg.getScreenCTM();
+    if (!svgCtm) return null;
+    const { zoom, pan } = this.viewState.get();
+    if (zoom <= 0) return null;
     const rect = this.svg.getBoundingClientRect();
-    const ctm = this.sceneGroup.getScreenCTM();
-    if (!ctm) return null;
-    const inverse = ctm.inverse();
+    if (rect.width === 0 || rect.height === 0) return null;
+    const inv = svgCtm.inverse();
+    const toScene = (cx: number, cy: number): Point => {
+      const p = this.svg.createSVGPoint();
+      p.x = cx;
+      p.y = cy;
+      const u = p.matrixTransform(inv);
+      return { x: u.x / zoom - pan.x, y: u.y / zoom - pan.y };
+    };
     const corners: Point[] = [
-      mapPoint(this.svg, rect.left, rect.top, inverse),
-      mapPoint(this.svg, rect.right, rect.top, inverse),
-      mapPoint(this.svg, rect.right, rect.bottom, inverse),
-      mapPoint(this.svg, rect.left, rect.bottom, inverse),
+      toScene(rect.left, rect.top),
+      toScene(rect.right, rect.top),
+      toScene(rect.right, rect.bottom),
+      toScene(rect.left, rect.bottom),
     ];
     let minX = corners[0]!.x;
     let minY = corners[0]!.y;
@@ -203,12 +227,18 @@ export class CanvasGrid {
       if (c.y < minY) minY = c.y;
       if (c.y > maxY) maxY = c.y;
     }
-    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    const margin = Math.max(maxX - minX, maxY - minY) * 0.1;
+    return {
+      x: minX - margin,
+      y: minY - margin,
+      w: maxX - minX + margin * 2,
+      h: maxY - minY + margin * 2,
+    };
   }
 }
 
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                     */
+/* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
 /** Returns the SVG's <defs> child, creating it if absent. */
@@ -254,25 +284,14 @@ function createGridPattern(id: string): {
 function setPatternStep(path: SVGPathElement, step: number): void {
   // Two segments per cell: bottom edge + right edge.
   // M 0,step L step,step  +  M step,0 L step,step
-  path.setAttribute("d", `M0 ${step} L${step} ${step} M${step} 0 L${step} ${step}`);
+  path.setAttribute(
+    "d",
+    `M0 ${step} L${step} ${step} M${step} 0 L${step} ${step}`,
+  );
 }
 
 /** Updates a pattern's `width`/`height` to match its current step. */
 function setPatternSize(pattern: SVGPatternElement, step: number): void {
   pattern.setAttribute("width", String(step));
   pattern.setAttribute("height", String(step));
-}
-
-/** Maps client (clientX,clientY) through an SVG matrix and returns a Point. */
-function mapPoint(
-  svg: SVGSVGElement,
-  clientX: number,
-  clientY: number,
-  matrix: DOMMatrix,
-): Point {
-  const p = svg.createSVGPoint();
-  p.x = clientX;
-  p.y = clientY;
-  const m = p.matrixTransform(matrix);
-  return { x: m.x, y: m.y };
 }

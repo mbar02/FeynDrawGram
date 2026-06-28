@@ -29,6 +29,17 @@
   font-weight: 600;
   color: var(--fdg-color-text);
   line-height: 1;                 /* same baseline as the items */
+  cursor: pointer;                /* clickable: opens Help ▸ About */
+  border-radius: var(--fdg-radius-sm);
+}
+
+.fdg-menubar__brand:hover {
+  background: var(--fdg-color-surface-2, rgba(127, 127, 127, 0.12));
+}
+
+.fdg-menubar__brand:focus-visible {
+  outline: 2px solid var(--fdg-color-accent);
+  outline-offset: -2px;
 }
 
 .fdg-menubar__brand img {

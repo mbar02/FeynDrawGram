@@ -25,7 +25,7 @@ import { BLACK, DEFAULT_STROKE, WAVE_PHASE_START, WHITE } from "./defaults.js";
 export interface Preset<T extends ObjectType> {
   /** Label shown in the contextual preset menu. */
   label: string;
-  /** Icon name (ts/generated/icons.gen.ts) shown beside the label in the bar. */
+  /** Icon name (ts/generated/icons.gen.ts) shown beside the label. */
   icon?: string;
   /** Starting values; must be valid fields of T (checked at compile time). */
   values: Partial<SchemaObject<T>>;
@@ -72,7 +72,7 @@ export function definePresets<const P extends PresetMap>(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Shared building blocks                                                       */
+/* Shared building blocks                                                     */
 /* -----------------------------------------------------------------------------
  * A preset's role is to RESET the underlying visual settings to a named default
  * (owner spec). So each preset sets the FULL set of visual fields for its type,
@@ -98,7 +98,7 @@ const arrowMarker = (position: number, angleOffset: number): CurveMarker => ({
 });
 
 /* -------------------------------------------------------------------------- */
-/* The presets                                                                 */
+/* The presets                                                                */
 /* -------------------------------------------------------------------------- */
 
 export const PRESETS = definePresets({

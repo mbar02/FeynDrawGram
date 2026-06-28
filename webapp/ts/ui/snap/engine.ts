@@ -44,7 +44,17 @@ import type { ViewStateData } from "../view-state.js";
 import { intersectAll } from "./intersect.js";
 import { gridTargetsFor } from "./targets.js";
 import type { SnapStore } from "./store.js";
+import type { SnapExtraPoint } from "./context.js";
 import type { SnapResult, SnapTarget1D } from "./types.js";
+
+/** Per-drag context: object ids whose targets are suppressed (the dragged
+ *  object shouldn't snap to itself) + the fixed handles re-added as points. */
+export interface SnapQueryContext {
+  exclude?: ReadonlySet<string>;
+  extraPoints?: readonly SnapExtraPoint[];
+}
+
+const NO_EXCLUDE: ReadonlySet<string> = new Set();
 
 /** Fixed snap radius, in SCREEN pixels (converted to scene units per call by
  *  dividing by zoom). Was a user setting; now constant by owner request. */
@@ -59,28 +69,57 @@ export function computeSnap(
   p: Point,
   view: ViewStateData,
   store: SnapStore,
+  ctx: SnapQueryContext = {},
 ): SnapResult {
   const radius = SNAP_RADIUS_PX / view.zoom;
   if (!isFinite(radius) || radius <= 0) {
     return maybeForceToGrid(p, view);
   }
 
+  // While dragging, the dragged object's targets are SUPPRESSED (it must not
+  // snap to itself); its FIXED handles come back as explicit points below.
+  const exclude = ctx.exclude ?? NO_EXCLUDE;
+  const extraPoints = ctx.extraPoints ?? [];
+  const suppressed = (deps: readonly string[]): boolean =>
+    exclude.size > 0 && deps.some((d) => exclude.has(d));
+
   // 1. Nearest stored OBJECT point. 2-tier-A. Nearest stored INTERSECTION.
   //    One scan over the points list serves both tiers. Entries gated by
   //    `minZoom` (node borders too small on screen) are skipped — the gate is
   //    resolved HERE because the store is zoom-independent.
   let bestObj: { point: Point; label?: string; d: number } | null = null;
-  let bestIx: { point: Point; label?: string; d: number } | null = null;
+  let bestIx:  { point: Point; label?: string; d: number } | null = null;
   for (const sp of store.allPoints()) {
     if (sp.minZoom !== undefined && view.zoom < sp.minZoom) continue;
+    if (suppressed(sp.deps)) continue;
     const d = dist(p, sp.point);
     if (d > radius) continue;
     if (sp.kind === "object") {
       if (bestObj === null || d < bestObj.d) {
-        bestObj = { point: sp.point, d, ...(sp.label !== undefined && { label: sp.label }) };
+        bestObj = {
+          point: sp.point,
+          d,
+          ...(sp.label !== undefined && { label: sp.label }),
+        };
       }
     } else if (bestIx === null || d < bestIx.d) {
-      bestIx = { point: sp.point, d, ...(sp.label !== undefined && { label: sp.label }) };
+      bestIx = {
+        point: sp.point,
+        d,
+        ...(sp.label !== undefined && { label: sp.label }),
+      };
+    }
+  }
+  // The dragged object's fixed handles (object-tier points, never suppressed).
+  for (const ep of extraPoints) {
+    const d = dist(p, ep.point);
+    if (d > radius) continue;
+    if (bestObj === null || d < bestObj.d) {
+      bestObj = {
+        point: ep.point,
+        d,
+        ...(ep.label !== undefined && { label: ep.label }),
+      };
     }
   }
   if (bestObj !== null) return makeResult(bestObj.point, bestObj.label);
@@ -88,12 +127,23 @@ export function computeSnap(
 
   // Stored lines passing within radius — needed by tier B and step 3. Same
   // query-time zoom gate as the points above.
-  const candidates: { curve: SnapTarget1D; distance: number; foot: Point; t: number }[] = [];
+  const candidates: {
+    curve:    SnapTarget1D;
+    distance: number;
+    foot:     Point;
+    t:        number;
+  }[] = [];
   for (const sl of store.allLines()) {
     if (sl.minZoom !== undefined && view.zoom < sl.minZoom) continue;
+    if (suppressed(sl.deps)) continue;
     const r = sl.curve.closest(p);
     if (r.distance <= radius) {
-      candidates.push({ curve: sl.curve, distance: r.distance, foot: r.foot, t: r.t });
+      candidates.push({
+        curve:    sl.curve,
+        distance: r.distance,
+        foot:     r.foot,
+        t:        r.t,
+      });
     }
   }
 
@@ -105,7 +155,11 @@ export function computeSnap(
       const d = dist(p, x);
       if (d > radius) return;
       if (bestB === null || d < bestB.d) {
-        bestB = { point: x, reason: `${a.label ?? a.shape} × ${b.label ?? b.shape}`, d };
+        bestB = {
+          point:  x,
+          reason: `${a.label ?? a.shape} × ${b.label ?? b.shape}`,
+          d,
+        };
       }
     };
     for (const g of grids) {

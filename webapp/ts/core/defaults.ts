@@ -1,5 +1,5 @@
 /* =============================================================================
- * core/defaults.ts — Single source of truth for default values & named constants
+ * core/defaults.ts — Single source of truth for default values & constants
  * -----------------------------------------------------------------------------
  * Every default object look and every "magic" visual constant lives HERE, once.
  * Before this module the same numbers were written in several places — the
@@ -10,9 +10,9 @@
  * place and referenced everywhere; changing it changes every consumer at once.
  *
  * The structural defaults (DEFAULT_STROKE etc.) feed the schema's field
- * `default`s; the per-kind line defaults (DEFAULT_WAVY/DEFAULT_SPRINGY) feed the
- * line-type editor's "switch to this kind" seed; presets and the v1 importer
- * reference the colors, the wave phase, and the stroke from here too.
+ * `default`s; the per-kind line defaults (DEFAULT_WAVY/DEFAULT_SPRINGY) feed
+ * the line-type editor's "switch to this kind" seed; presets and the v1
+ * importer reference the colors, the wave phase, and the stroke from here too.
  * ========================================================================== */
 
 import { rgba, type Color } from "./color.js";
@@ -25,7 +25,7 @@ import type {
 } from "./values.js";
 
 /* -------------------------------------------------------------------------- */
-/* Colors                                                                      */
+/* Colors                                                                     */
 /* -------------------------------------------------------------------------- */
 
 /** Pure black — the conventional ink color for Feynman diagrams. */
@@ -35,7 +35,7 @@ export const BLACK: Color = rgba(0, 0, 0);
 export const WHITE: Color = rgba(255, 255, 255);
 
 /* -------------------------------------------------------------------------- */
-/* Named scalar constants                                                      */
+/* Named scalar constants                                                     */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -46,20 +46,27 @@ export const WHITE: Color = rgba(255, 255, 255);
 export const WAVE_PHASE_START = 180;
 
 /* -------------------------------------------------------------------------- */
-/* Structural composite defaults (feed the schema's field defaults)            */
+/* Structural composite defaults (feed the schema's field defaults)           */
 /* -------------------------------------------------------------------------- */
 
 /** A solid 1.5 pt black line — the default stroke for edges, nodes, markers. */
 export const DEFAULT_STROKE: Stroke = {
-  kind: "line",
+  kind:  "line",
   width: 1.5,
   style: { kind: "solid" },
   color: BLACK,
-  cap: "round",
+  cap:   "round",
 };
 
 /** No fill. */
 export const DEFAULT_FILLING: Filling = { kind: "none" };
+
+/* An arrow glyph (node OR marker) is a solid arrowhead: no outline, opaque
+ * black fill. Applied when a glyph's shape is switched TO "arrow" so it reads
+ * as an arrow by default (its size default — 12×8 pt — lives in the shape
+ * editor). */
+export const ARROW_STROKE: Stroke = { kind: "none" };
+export const ARROW_FILLING: Filling = { kind: "color", color: BLACK };
 
 /** Arc with zero sagitta = a straight segment. */
 export const DEFAULT_CURVATURE: Curvature = { kind: "arc", sagitta: 0 };
@@ -71,7 +78,7 @@ export const DEFAULT_LINE_TYPE: LineType = { kind: "straight" };
 export const DEFAULT_MULTIPLICITY: Multiplicity = { kind: "single" };
 
 /* -------------------------------------------------------------------------- */
-/* Per-kind line defaults (the "blank" look when a kind is first chosen)        */
+/* Per-kind line defaults (the "blank" look when a kind is first chosen)      */
 /* -----------------------------------------------------------------------------
  * Used by the line-type editor when the user switches the Kind select to a
  * non-straight variant. They are the NEUTRAL look for that kind; the quick
@@ -80,19 +87,19 @@ export const DEFAULT_MULTIPLICITY: Multiplicity = { kind: "single" };
 
 /** Neutral wavy line (photon-like) seeded when switching Kind → Wavy. */
 export const DEFAULT_WAVY: LineType = {
-  kind: "wavy",
-  amplitude: 8,
+  kind:       "wavy",
+  amplitude:  8,
   phaseStart: WAVE_PHASE_START,
-  phaseEnd: 0,
+  phaseEnd:   0,
   wavelength: 20,
 };
 
 /** Neutral springy line (gluon-like) seeded when switching Kind → Springy. */
 export const DEFAULT_SPRINGY: LineType = {
-  kind: "springy",
+  kind:       "springy",
   amplitudeX: 10,
   amplitudeY: 10,
   phaseStart: WAVE_PHASE_START,
-  phaseEnd: 0,
+  phaseEnd:   0,
   wavelength: 16,
 };

@@ -21,7 +21,9 @@ import {
   selectInput,
 } from "./controls.js";
 
-export function createPatternEditor(initial: Pattern): CompositeEditor<Pattern> {
+export function createPatternEditor(
+  initial: Pattern,
+): CompositeEditor<Pattern> {
   const root = compositeContainer();
   let current: Pattern = initial;
   let listener: ((v: Pattern) => void) | null = null;

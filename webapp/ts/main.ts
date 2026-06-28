@@ -32,7 +32,7 @@ import { LayersPanel } from "./ui/layers-panel.js";
 import { SidePanelLayout } from "./ui/sidepanel-layout.js";
 import { SvgRenderer } from "./ui/svg-renderer.js";
 import { CanvasInput } from "./ui/canvas-input.js";
-import { SnapStore } from "./ui/snap/index.js";
+import { SnapStore, SnapContext } from "./ui/snap/index.js";
 import { CanvasViewport } from "./ui/canvas-viewport.js";
 import { CanvasGrid } from "./ui/canvas-grid.js";
 import { ViewState } from "./ui/view-state.js";
@@ -103,16 +103,26 @@ async function bootstrap(): Promise<void> {
     zoomIn: () => {},
     zoomOut: () => {},
   };
-  const menuBar = new MenuBar(
-    refs.menubarItems,
-    refs.menuLayer,
-    buildActions({
-      theme,
-      scene,
-      sceneGroup: refs.sceneGroup,
-      view: viewActions,
-    }),
-  );
+  const actions = buildActions({
+    theme,
+    scene,
+    sceneGroup: refs.sceneGroup,
+    view: viewActions,
+    // canvasInput is constructed below; the closure only runs on paste.
+    startPaste: (objects) => canvasInput.beginPastePlacement(objects),
+  });
+  const menuBar = new MenuBar(refs.menubarItems, refs.menuLayer, actions);
+
+  // Clicking the brand/logo (left of the menus) opens Help ▸ About. The brand
+  // is a role="button" with tabindex, so mirror the keyboard activation too.
+  const openAbout = (): void => actions["help.about"](null);
+  refs.menubarBrand.addEventListener("click", openAbout);
+  refs.menubarBrand.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      openAbout();
+    }
+  });
   const sidePanel = new SidePanel(refs.app, refs.sidepanel, refs.panelToggle);
 
   // Align the menu's theme tick with the actually-active theme. This matters
@@ -168,16 +178,16 @@ async function bootstrap(): Promise<void> {
   // already includes #fdg-grid in its transform list (above), so the grid
   // shares pan+zoom with the scene. A ResizeObserver on the SVG keeps the
   // covered visible-rect up to date on any canvas size change.
-  const grid = new CanvasGrid(
-    refs.svg,
-    refs.sceneGroup,
-    refs.gridGroup,
-    viewState,
-  );
+  const grid = new CanvasGrid(refs.svg, refs.gridGroup, viewState);
   void grid;
 
   // Layers panel: live list of scene objects, click-to-select.
-  const layersPanel = new LayersPanel(refs.layers, scene, selection, highlightObject);
+  const layersPanel = new LayersPanel(
+    refs.layers,
+    scene,
+    selection,
+    highlightObject,
+  );
   void layersPanel;
 
   // Three-section sidebar: View Options | Properties | Layers, managed as one
@@ -230,13 +240,17 @@ async function bootstrap(): Promise<void> {
   // One menu step = ×1.1 / ÷1.1 (multiplicative inverses, so In then Out
   // returns exactly to the starting zoom — "±10%" in the menu labels).
   viewActions.zoomIn = () => viewport.zoomBy(ZOOM_MENU_STEP, refs.sidepanel);
-  viewActions.zoomOut = () => viewport.zoomBy(1 / ZOOM_MENU_STEP, refs.sidepanel);
+  viewActions.zoomOut = () =>
+    viewport.zoomBy(1 / ZOOM_MENU_STEP, refs.sidepanel);
   void viewport;
 
   // Persistent snap-target store: subscribes to the scene's events and the
   // view-option flags, and keeps every snap point/line (incl. all line×line
   // intersections) precomputed. computeSnap queries it per pointer move.
   const snapStore = new SnapStore(scene, viewState);
+  // Per-drag snap context (what the active drag suppresses from snapping). One
+  // instance shared by CanvasInput (reads it) and the drag handlers (set it).
+  const snapContext = new SnapContext();
 
   // Canvas input: pointer/keyboard dispatch to the active tool. Receives the
   // scene group so client→scene coordinate math goes through the viewport,
@@ -249,15 +263,16 @@ async function bootstrap(): Promise<void> {
     refs.sceneGroup,
     viewState,
     snapStore,
+    snapContext,
   );
-  const handleDragController = new HandleDragController(scene);
+  const handleDragController = new HandleDragController(scene, snapContext);
   const handleOverlay = new HandleOverlay(
     scene,
     refs.handlesGroup,
     selection,
     viewState,
+    refs.sceneGroup,
   );
-  void handleOverlay;
 
   canvasInput.register(
     new SelectTool(
@@ -267,6 +282,10 @@ async function bootstrap(): Promise<void> {
       refs.sceneGroup,
       refs.ghostGroup,
       handleDragController,
+      snapContext,
+      snapStore,
+      viewState,
+      handleOverlay,
     ),
   );
   canvasInput.register(new PanTool(refs.svg, viewState));
@@ -308,7 +327,7 @@ async function bootstrap(): Promise<void> {
 
     // Creator tools (node/edge/text) drop the selection FIRST: "draw new
     // objects" mode, not "edit existing ones". Clearing before setTool lets the
-    // panel enter creation mode (edit the next object's settings) in one render.
+    // panel enter creation mode (edit the next object's settings) at once.
     // Select and Pan are NAVIGATION tools — they keep the selection meaningful.
     if (tool !== "select" && tool !== "pan") selection.select([]);
     propertyPanel.setTool(tool);
@@ -368,7 +387,7 @@ async function bootstrap(): Promise<void> {
     if (!hasWork) return;
     ev.preventDefault();
     // Legacy requirement: setting returnValue is what actually triggers the
-    // prompt in several browsers. The text is ignored — browsers show their own.
+    // prompt in several browsers. The text is ignored — they show their own.
     ev.returnValue = "";
   });
 

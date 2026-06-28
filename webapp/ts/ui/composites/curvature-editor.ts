@@ -97,7 +97,8 @@ export function createCurvatureEditor(
 
     tangentEditor(
       "Start",
-      () => (current.kind === "bezier" ? current.startTangent : defaultTangent(0)),
+      () =>
+        current.kind === "bezier" ? current.startTangent : defaultTangent(0),
       (t) => {
         if (current.kind !== "bezier") return;
         current = { ...current, startTangent: t };
@@ -105,7 +106,8 @@ export function createCurvatureEditor(
     );
     tangentEditor(
       "End",
-      () => (current.kind === "bezier" ? current.endTangent : defaultTangent(180)),
+      () =>
+        current.kind === "bezier" ? current.endTangent : defaultTangent(180),
       (t) => {
         if (current.kind !== "bezier") return;
         current = { ...current, endTangent: t };

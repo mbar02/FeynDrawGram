@@ -5,30 +5,34 @@
  * native HTML5 drag-and-drop events. Shared by the Layers panel and the Path
  * edge-list editor so the reorder behavior (and look) is identical.
  *
- * The helper is set up ONCE on a container; it works by event DELEGATION, so it
- * keeps working after the caller rebuilds the list (both callers `replaceChildren`
- * on every change). It does NOT mutate the DOM order itself — on drop it calls
- * `onReorder(from, to)` and lets the caller update its data model and re-render.
- * `to` is the destination index in the post-removal array, so the caller can do:
+ * The helper is set up ONCE on a container; it works by event DELEGATION,
+ * so it keeps working after the caller rebuilds the list (both callers
+ * `replaceChildren` on every change). It does NOT mutate the DOM order
+ * itself — on drop it calls `onReorder(from, to)` and lets the caller
+ * update its data model and re-render. `to` is the destination index in
+ * the post-removal array, so the caller can do:
  *
  *     const [moved] = arr.splice(from, 1);
  *     arr.splice(to, 0, moved);
  *
  * Draggability:
- *   - with `handleSelector`, an item becomes draggable only while the pointer is
- *     pressed on its handle (so clicks on inner controls aren't hijacked);
- *   - without it, the CALLER must set `draggable = true` on each item it builds.
+ *   - with `handleSelector`, an item becomes draggable only while the
+ *     pointer is pressed on its handle (so clicks on inner controls
+ *     aren't hijacked);
+ *   - without it, the CALLER must set `draggable = true` on each item it
+ *     builds.
  *
- * Visual feedback is via classes the caller styles in CSS:
- *   `.dnd-dragging` on the row being dragged; `.dnd-over-before` / `.dnd-over-after`
- *   on the row the drop would land before/after.
+ * Visual feedback is via classes the caller styles in CSS: `.dnd-dragging`
+ * on the row being dragged; `.dnd-over-before` / `.dnd-over-after` on the
+ * row the drop would land before/after.
  * ========================================================================== */
 
 export interface ReorderOptions {
-  /** CSS selector matching the draggable rows (direct children of container). */
+  /** CSS selector for the draggable rows (direct children of container). */
   itemSelector: string;
-  /** Called on drop with the moved row's original index and its destination
-   *  index in the array AFTER the row is removed. No-op moves are filtered out. */
+  /** Called on drop with the moved row's original index and its
+   *  destination index in the post-removal array. No-op moves are filtered
+   *  out. */
   onReorder: (from: number, to: number) => void;
   /** Optional: only a press starting on this sub-element initiates a drag. */
   handleSelector?: string;
@@ -42,9 +46,9 @@ export function makeListReorderable(
   let dragIndex = -1;
 
   const items = (): HTMLElement[] =>
-    Array.from(container.querySelectorAll<HTMLElement>(opts.itemSelector)).filter(
-      (el) => el.parentElement === container,
-    );
+    Array.from(
+      container.querySelectorAll<HTMLElement>(opts.itemSelector),
+    ).filter((el) => el.parentElement === container);
 
   const clearIndicators = (): void => {
     for (const it of items()) {
@@ -53,7 +57,9 @@ export function makeListReorderable(
   };
 
   /** Row index + side the pointer Y maps to, or null for an empty list. */
-  const locate = (clientY: number): { index: number; before: boolean } | null => {
+  const locate = (
+    clientY: number,
+  ): { index: number; before: boolean } | null => {
     const its = items();
     if (its.length === 0) return null;
     for (let i = 0; i < its.length; i++) {
@@ -73,7 +79,9 @@ export function makeListReorderable(
   };
 
   const onDragStart = (e: DragEvent): void => {
-    const item = (e.target as HTMLElement).closest<HTMLElement>(opts.itemSelector);
+    const item = (e.target as HTMLElement).closest<HTMLElement>(
+      opts.itemSelector,
+    );
     if (!item || item.parentElement !== container) return;
     dragIndex = items().indexOf(item);
     item.classList.add("dnd-dragging");
@@ -114,7 +122,8 @@ export function makeListReorderable(
     }
     clearIndicators();
     if (from < 0 || loc === null) return;
-    const insertAt = loc.before ? loc.index : loc.index + 1; // 0..N in the old list
+    // 0..N index in the OLD list.
+    const insertAt = loc.before ? loc.index : loc.index + 1;
     const to = insertAt > from ? insertAt - 1 : insertAt; // index after removal
     if (to !== from) opts.onReorder(from, to);
   };

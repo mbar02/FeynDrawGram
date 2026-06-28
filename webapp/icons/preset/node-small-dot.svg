@@ -6,6 +6,7 @@
    version="1.1"
    id="svg28"
    inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   sodipodi:docname="node-small-dot.svg"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
    xmlns="http://www.w3.org/2000/svg"
@@ -25,7 +26,7 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="5.9158773"
-     inkscape:cx="5.1556174"
+     inkscape:cx="5.0710991"
      inkscape:cy="49.105143"
      inkscape:window-width="1496"
      inkscape:window-height="910"
@@ -40,5 +41,6 @@
      fill="#000000"
      pointer-events="none"
      id="ellipse15"
-     r="2.5" />
+     r="5"
+     style="stroke-width:2" />
 </svg>

@@ -12,4 +12,6 @@
 
 export { computeSnap } from "./engine.js";
 export { SnapStore } from "./store.js";
+export { SnapContext } from "./context.js";
+export type { SnapExtraPoint } from "./context.js";
 export type { SnapResult } from "./types.js";

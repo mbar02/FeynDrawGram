@@ -14,7 +14,7 @@
  * direction) and committed with `addObject` in one undo step. The drag size
  * overrides the shape's dimensions.
  *
- * PREVIEW: the ghost is the ACTUAL glyph (shape + stroke + fill from the draft),
+ * PREVIEW: the ghost is the ACTUAL glyph (shape+stroke+fill from the draft),
  * not a placeholder — idle it sits at the cursor, during a drag it's drawn at
  * the dragged size. It refreshes live when the draft changes (e.g. the user
  * edits a field or picks a preset in the panel). Both corners go through the
@@ -41,7 +41,7 @@ const NODE_DRAG_THRESHOLD = 2;
  *  yields a (very thin) visible node rather than a zero-size one. */
 const MIN_NODE_DIM = 1;
 
-/** Opacity of the live preview, so it reads as a ghost rather than a real node. */
+/** Preview opacity, so it reads as a ghost rather than a real node. */
 const PREVIEW_OPACITY = "0.7";
 
 export class NodeTool implements ToolHandler {
@@ -77,7 +77,8 @@ export class NodeTool implements ToolHandler {
   }
 
   onPointerDown(p: Point, ev: PointerEvent): void {
-    if (ev.button !== 0 || ev.ctrlKey) return; // left button only (Ctrl+click = context-menu click)
+    // Left button only (Ctrl+click = context-menu click).
+    if (ev.button !== 0 || ev.ctrlKey) return;
     this.anchor = p;
     this.dragging = false;
     this.lastPointer = p;
@@ -115,7 +116,8 @@ export class NodeTool implements ToolHandler {
     const dx = p.x - anchor.x;
     const dy = p.y - anchor.y;
     if (!wasDragging || Math.hypot(dx, dy) < NODE_DRAG_THRESHOLD) {
-      this.createNode(anchor, null); // click: draft-sized node at the press point
+      // Click: draft-sized node at the press point.
+      this.createNode(anchor, null);
     } else {
       const center = { x: (anchor.x + p.x) / 2, y: (anchor.y + p.y) / 2 };
       this.createNode(center, {
@@ -133,10 +135,13 @@ export class NodeTool implements ToolHandler {
     this.clearGhost();
   }
 
-  /* -------- node creation -------------------------------------------------- */
+  /* -------- node creation ------------------------------------------------- */
 
-  /** Builds a node from the draft (size overriding the shape dims) and adds it. */
-  private createNode(center: Point, size: { w: number; h: number } | null): void {
+  /** Builds a node from the draft (size overrides shape dims) and adds it. */
+  private createNode(
+    center: Point,
+    size: { w: number; h: number } | null,
+  ): void {
     const g = this.glyphFromDraft();
     const obj: SceneObject = {
       type: "node",
@@ -150,9 +155,9 @@ export class NodeTool implements ToolHandler {
     this.scene.addObject(obj);
   }
 
-  /* -------- preview -------------------------------------------------------- */
+  /* -------- preview ------------------------------------------------------- */
 
-  /** Redraws the ghost for the current state (idle at cursor, or drag-sized). */
+  /** Redraws the ghost for the current state (idle or drag-sized). */
   private refreshGhost(): void {
     if (!this.activeTool) return;
     if (this.anchor !== null && this.dragging && this.lastPointer !== null) {
@@ -168,7 +173,10 @@ export class NodeTool implements ToolHandler {
     }
   }
 
-  private drawGhost(center: Point, size: { w: number; h: number } | null): void {
+  private drawGhost(
+    center: Point,
+    size: { w: number; h: number } | null,
+  ): void {
     const g = this.glyphFromDraft();
     const glyph: Glyph = {
       shape: size === null ? g.shape : sizedShape(g.shape, size.w, size.h),
@@ -193,9 +201,13 @@ export class NodeTool implements ToolHandler {
     }
   }
 
-  /* -------- draft access --------------------------------------------------- */
+  /* -------- draft access -------------------------------------------------- */
 
-  private glyphFromDraft(): { shape: GlyphShape; stroke: Stroke; filling: Filling } {
+  private glyphFromDraft(): {
+    shape: GlyphShape;
+    stroke: Stroke;
+    filling: Filling;
+  } {
     const d = this.draft.get("node");
     return {
       shape: d.shape as GlyphShape,

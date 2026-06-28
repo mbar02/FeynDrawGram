@@ -37,7 +37,7 @@ import { shiftVector } from "../svg-renderer.js";
 import type { SnapTarget0D, SnapTarget1D } from "./types.js";
 
 /* -------------------------------------------------------------------------- */
-/* Public entry points                                                         */
+/* Public entry points                                                        */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -143,7 +143,15 @@ export function targetsForObject(
             // center, radius |sagitta|. ArcTarget needs a chord, which a loop
             // lacks, so use EllipseTarget instead.
             const r = Math.abs(c.sagitta);
-            add1(new EllipseTarget(loopCenter(obj.start, c.sagitta, obj.angle ?? 0), r, r, 0, "edge loop"));
+            add1(
+              new EllipseTarget(
+                loopCenter(obj.start, c.sagitta, obj.angle ?? 0),
+                r,
+                r,
+                0,
+                "edge loop",
+              ),
+            );
           } else {
             add1(new ArcTarget(obj.start, obj.end, c.sagitta, "edge arc"));
           }
@@ -171,14 +179,20 @@ export function targetsForObject(
         add1(
           new LineTarget(
             obj.start,
-            { x: Math.cos(degToRad(tStart.angle)), y: Math.sin(degToRad(tStart.angle)) },
+            {
+              x: Math.cos(degToRad(tStart.angle)),
+              y: Math.sin(degToRad(tStart.angle)),
+            },
             "bezier start tangent",
           ),
         );
         add1(
           new LineTarget(
             obj.end,
-            { x: Math.cos(degToRad(tEnd.angle)), y: Math.sin(degToRad(tEnd.angle)) },
+            {
+              x: Math.cos(degToRad(tEnd.angle)),
+              y: Math.sin(degToRad(tEnd.angle)),
+            },
             "bezier end tangent",
           ),
         );
@@ -273,19 +287,30 @@ function nodeBorderTargets(
   // A cubic tangent (angle in degrees, length) pointing from a world endpoint
   // toward a world control point — lets us rebuild a BezierTarget directly from
   // control points expressed in world space (matching the renderer's path).
-  const tan = (from: Point, ctrl: Point): { angle: number; length: number } => ({
+  const tan = (
+    from: Point,
+    ctrl: Point,
+  ): { angle: number; length: number } => ({
     angle: (Math.atan2(ctrl.y - from.y, ctrl.x - from.x) * 180) / Math.PI,
     length: Math.hypot(ctrl.x - from.x, ctrl.y - from.y),
   });
 
   switch (shape.kind) {
     case "ellipse":
-      return [new EllipseTarget(center, shape.rx, shape.ry, direction, "node border")];
+      return [
+        new EllipseTarget(center, shape.rx, shape.ry, direction, "node border"),
+      ];
     case "otimes":
     case "ocross":
     case "odot":
       return [
-        new EllipseTarget(center, shape.width / 2, shape.height / 2, direction, "node border"),
+        new EllipseTarget(
+          center,
+          shape.width / 2,
+          shape.height / 2,
+          direction,
+          "node border",
+        ),
       ];
     case "box":
     case "boxcross": {
@@ -301,9 +326,9 @@ function nodeBorderTargets(
       // Mirrors the renderer's path (svg-renderer.ts, "arrow" case):
       //   M (-hx, hy) → L (hx, 0) → L (-hx, -hy)
       //               → cubic back, bulging toward +x, ending at (-hx, hy).
-      // So the silhouette is 2 straight edges + 1 cubic back. Snapping the cubic
-      // (rather than a straight base) makes projection AND intersections track
-      // the real outline.
+      // So the silhouette is 2 straight edges + 1 cubic back. Snapping
+      // the cubic (rather than a straight base) makes projection AND
+      // intersections track the real outline.
       const hx = shape.width / 2;
       const hy = shape.height / 2;
       const tip = w(hx, 0);
@@ -328,16 +353,16 @@ function nodeBorderTargets(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                     */
+/* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
 /**
  * Marker center along an edge's corrected BASELINE at `position`% (by arc
  * length). Mirrors the renderer's `renderInlineMarker`, which places markers on
  * the baseline (the endpoint-corrected curve the decoration wraps around, NOT
- * the wiggle and NOT the chord) — so snapping to a marker lands exactly where it
- * is drawn, even on curved/wavy edges. Uses the same `sampleEdgeBaseline`
- * sampler the renderer uses, then walks it by arc length.
+ * the wiggle and NOT the chord) — so snapping to a marker lands exactly
+ * where it is drawn, even on curved/wavy edges. Uses the same
+ * `sampleEdgeBaseline` sampler the renderer uses, then walks by arc length.
  */
 function markerCenter(
   marker: CurveMarker,
@@ -379,7 +404,10 @@ function pointAlongPolyline(poly: ReadonlyArray<Point>, t: number): Point {
   const segLen: number[] = [];
   let total = 0;
   for (let i = 0; i + 1 < n; i++) {
-    const L = Math.hypot(poly[i + 1]!.x - poly[i]!.x, poly[i + 1]!.y - poly[i]!.y);
+    const L = Math.hypot(
+      poly[i + 1]!.x - poly[i]!.x,
+      poly[i + 1]!.y - poly[i]!.y,
+    );
     segLen.push(L);
     total += L;
   }

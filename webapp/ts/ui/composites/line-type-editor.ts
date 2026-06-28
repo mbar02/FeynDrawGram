@@ -27,7 +27,11 @@ import {
 type Kind = LineType["kind"];
 
 /** Kind options with the matching preset icon (shown in the dropdown). */
-const KIND_OPTIONS: ReadonlyArray<{ value: Kind; label: string; icon: string }> = [
+const KIND_OPTIONS: ReadonlyArray<{
+  value: Kind;
+  label: string;
+  icon: string;
+}> = [
   { value: "straight", label: "Straight", icon: "line-simple" },
   { value: "wavy", label: "Wavy", icon: "line-photon" },
   { value: "springy", label: "Springy", icon: "line-gluon" },
@@ -82,7 +86,10 @@ export function createLineTypeEditor(
       });
       ps.addEventListener("change", () => {
         if (current.kind !== "wavy") return;
-        current = { ...current, phaseStart: readNumber(ps, current.phaseStart) };
+        current = {
+          ...current,
+          phaseStart: readNumber(ps, current.phaseStart),
+        };
         emit();
       });
       pe.addEventListener("change", () => {
@@ -92,7 +99,10 @@ export function createLineTypeEditor(
       });
       wl.addEventListener("change", () => {
         if (current.kind !== "wavy") return;
-        current = { ...current, wavelength: readNumber(wl, current.wavelength) };
+        current = {
+          ...current,
+          wavelength: readNumber(wl, current.wavelength),
+        };
         emit();
       });
       root.append(

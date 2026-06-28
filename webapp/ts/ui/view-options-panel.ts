@@ -15,11 +15,13 @@
  * stays usable at narrow widths.
  * ========================================================================== */
 
-import type {
-  GridSnapMode,
-  ObjectSnapFlags,
-  ViewState,
-  ViewStateData,
+import {
+  PAGE_PRESETS,
+  type GridSnapMode,
+  type ObjectSnapFlags,
+  type PagePreset,
+  type ViewState,
+  type ViewStateData,
 } from "./view-state.js";
 
 /** Keys of ObjectSnapFlags rendered as checkboxes, in display order. */
@@ -38,10 +40,24 @@ const OBJECT_SNAP_ROWS: ReadonlyArray<{
 ];
 
 /** Options for the gridSnap radio, in display order. */
-const GRID_SNAP_OPTIONS: ReadonlyArray<{ value: GridSnapMode; label: string }> = [
+const GRID_SNAP_OPTIONS: ReadonlyArray<{
+  value: GridSnapMode;
+  label: string;
+}> = [
   { value: "none", label: "None" },
   { value: "fine", label: "Fine grid" },
   { value: "coarse", label: "Coarse grid" },
+];
+
+/** Page-size presets offered in the dropdown, in display order. */
+const PAGE_PRESET_OPTIONS: ReadonlyArray<{
+  value: PagePreset;
+  label: string;
+}> = [
+  { value: "a4", label: "A4" },
+  { value: "a3", label: "A3" },
+  { value: "uslegal", label: "US Legal" },
+  { value: "custom", label: "Custom (pt)" },
 ];
 
 export class ViewOptionsPanel {
@@ -82,17 +98,20 @@ export class ViewOptionsPanel {
     this.syncControls(this.viewState.get());
   }
 
-  /* ---- Grid group --------------------------------------------------------- */
+  /* ---- Grid group -------------------------------------------------------- */
 
   private buildGridGroup(): HTMLElement {
     const group = sectionGroup("Canvas");
 
-    // A4 page preview toggle.
+    // Page preview toggle + paper-size preset.
     group.appendChild(
-      this.buildCheckboxRow("Show A4 page preview", (s) => s.pagePreview, (checked) =>
-        this.viewState.update({ pagePreview: checked }),
+      this.buildCheckboxRow(
+        "Show page preview",
+        (s) => s.pagePreview,
+        (checked) => this.viewState.update({ pagePreview: checked }),
       ),
     );
+    group.appendChild(this.buildPageSizeRow());
 
     // Grid visibility toggle.
     group.appendChild(
@@ -138,7 +157,67 @@ export class ViewOptionsPanel {
     return group;
   }
 
-  /* ---- Object snap flags -------------------------------------------------- */
+  /**
+   * Paper-size control: a preset dropdown (A4 / A3 / US Legal / Custom). For a
+   * named preset the dimensions come from PAGE_PRESETS; "Custom" reveals two
+   * number fields (Width / Height, in pt) the user edits directly.
+   */
+  private buildPageSizeRow(): HTMLElement {
+    const row = labelRow("Page size");
+
+    const select = document.createElement("select");
+    for (const opt of PAGE_PRESET_OPTIONS) {
+      const o = document.createElement("option");
+      o.value = opt.value;
+      o.textContent = opt.label;
+      select.appendChild(o);
+    }
+    select.addEventListener("change", () => {
+      const preset = select.value as PagePreset;
+      if (preset === "custom") {
+        this.viewState.update({ pagePreset: "custom" });
+      } else {
+        const dims = PAGE_PRESETS[preset];
+        this.viewState.update({
+          pagePreset: preset,
+          pageWidth: dims.w,
+          pageHeight: dims.h,
+        });
+      }
+    });
+    row.appendChild(select);
+
+    // Custom width/height (pt) — shown + enabled only for the "custom" preset.
+    const custom = document.createElement("div");
+    custom.className = "fdg-view-options__page-custom";
+    const w = pageNumberField("Width (pt)", (v) =>
+      this.viewState.update({ pageWidth: v, pagePreset: "custom" }),
+    );
+    const h = pageNumberField("Height (pt)", (v) =>
+      this.viewState.update({ pageHeight: v, pagePreset: "custom" }),
+    );
+    custom.appendChild(w.field);
+    custom.appendChild(h.field);
+    row.appendChild(custom);
+
+    this.syncFns.push((s) => {
+      select.value = s.pagePreset;
+      const isCustom = s.pagePreset === "custom";
+      custom.style.display = isCustom ? "" : "none";
+      // Reflect the live size, but don't yank the value out from under an
+      // active edit.
+      if (document.activeElement !== w.input) {
+        w.input.value = formatPt(s.pageWidth);
+      }
+      if (document.activeElement !== h.input) {
+        h.input.value = formatPt(s.pageHeight);
+      }
+    });
+
+    return row;
+  }
+
+  /* ---- Object snap flags ------------------------------------------------- */
 
   private buildSnapTargetsGroup(): HTMLElement {
     const group = sectionGroup("Snap to objects");
@@ -191,7 +270,7 @@ export class ViewOptionsPanel {
 }
 
 /* -------------------------------------------------------------------------- */
-/* DOM helpers                                                                 */
+/* DOM helpers                                                                */
 /* -------------------------------------------------------------------------- */
 
 /** A titled block of related rows. The title is rendered as a small caption. */
@@ -203,6 +282,37 @@ function sectionGroup(title: string): HTMLElement {
   h.textContent = title;
   wrap.appendChild(h);
   return wrap;
+}
+
+/**
+ * A stacked-label number field for the custom page size: a small caption above
+ * a `type=number` input. `onCommit` fires on `change` (blur / Enter) with the
+ * parsed positive value; junk or non-positive input is ignored.
+ */
+function pageNumberField(
+  caption: string,
+  onCommit: (value: number) => void,
+): { field: HTMLElement; input: HTMLInputElement } {
+  const field = document.createElement("label");
+  field.className = "fdg-view-options__page-field";
+  const cap = document.createElement("span");
+  cap.textContent = caption;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "1";
+  input.step = "1";
+  input.addEventListener("change", () => {
+    const v = parseFloat(input.value);
+    if (Number.isFinite(v) && v > 0) onCommit(v);
+  });
+  field.appendChild(cap);
+  field.appendChild(input);
+  return { field, input };
+}
+
+/** Formats a point dimension: integer when whole, else 1 decimal. */
+function formatPt(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
 /** A label-above-control row, reusing the property panel's `.fdg-prop-row`. */

@@ -16,7 +16,7 @@ export type HandleKind =
   // Edge handles (arc and straight)
   | "edge-start"
   | "edge-end"
-  | "edge-mid"        // arc midpoint (arc mode) or chord midpoint (straight mode)
+  | "edge-mid"        // arc midpoint, or chord midpoint in straight mode
   | "edge-arc-center" // center of the supporting circle (arc mode only)
   // Edge handles (bezier)
   | "edge-tan-start"  // bezier tangent control attached to start

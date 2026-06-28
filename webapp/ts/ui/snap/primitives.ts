@@ -322,7 +322,7 @@ export class ArcTarget implements SnapTarget1D {
       : { distance: dEnd, foot: { x: this.end.x, y: this.end.y }, t: 1 };
   }
 
-  /** Center of the arc's supporting circle. Useful for 5b's intersection math. */
+  /** Center of the arc's supporting circle. Useful for intersection math. */
   center(): Point {
     return { x: this.cx, y: this.cy };
   }
@@ -339,7 +339,10 @@ export class ArcTarget implements SnapTarget1D {
     const pts: Point[] = [];
     for (let i = 0; i <= N; i++) {
       const a = this.aStart + (i / N) * this.aSpan;
-      pts.push({ x: this.cx + this.r * Math.cos(a), y: this.cy + this.r * Math.sin(a) });
+      pts.push({
+        x: this.cx + this.r * Math.cos(a),
+        y: this.cy + this.r * Math.sin(a),
+      });
     }
     return pts;
   }
@@ -515,7 +518,7 @@ export class BezierTarget implements SnapTarget1D {
     };
   }
 
-  /** Samples the cubic as a polyline (for the generic intersection fallback). */
+  /** Samples the cubic as a polyline (for the generic intersection path). */
   polyline(): Point[] {
     const N = 32;
     const pts: Point[] = [];

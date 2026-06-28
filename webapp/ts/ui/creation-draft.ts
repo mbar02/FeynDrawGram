@@ -3,8 +3,9 @@
  * -----------------------------------------------------------------------------
  * When a CREATOR tool (node / edge) is active, the property panel does NOT edit
  * existing objects — it edits a DRAFT: the full set of visual settings the NEXT
- * object will be created with. The same draft drives the live cursor preview, so
- * what you see under the pointer is exactly what a click/drag will commit.
+ * object will be created with. The same draft drives the live cursor
+ * preview, so what you see under the pointer is exactly what a click/drag
+ * will commit.
  *
  * One draft per creatable object type. Each holds every EDITABLE field of that
  * type, seeded from the schema defaults (ts/core/objects.ts). Geometry fields
@@ -29,7 +30,9 @@ import type { PropValue } from "./propertypanel.js";
 
 export class CreationDraft {
   /** Lazily-seeded per-type field values. */
-  private readonly values: { [T in ObjectType]?: Record<string, PropValue> } = {};
+  private readonly values: {
+    [T in ObjectType]?: Record<string, PropValue>;
+  } = {};
   private readonly listeners = new Set<() => void>();
 
   /**

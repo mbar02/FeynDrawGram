@@ -25,12 +25,12 @@
      inkscape:document-units="px"
      showgrid="true"
      inkscape:zoom="25.692326"
-     inkscape:cx="11.929632"
+     inkscape:cx="11.910171"
      inkscape:cy="16.055378"
-     inkscape:window-width="1728"
-     inkscape:window-height="1056"
+     inkscape:window-width="1496"
+     inkscape:window-height="910"
      inkscape:window-x="0"
-     inkscape:window-y="33"
+     inkscape:window-y="29"
      inkscape:window-maximized="1"
      inkscape:current-layer="layer1"
      showborder="false">
@@ -56,7 +56,7 @@
      inkscape:groupmode="layer"
      id="layer1">
     <path
-       style="fill:#ffffff;stroke:#7f7f7f;stroke-width:2;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:markers fill stroke"
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:markers fill stroke"
        d="m 13,1 -8,0 V 23 H 19 V 7 L 13,1 v 6 h 6"
        id="path1"
        sodipodi:nodetypes="cccccccc" />

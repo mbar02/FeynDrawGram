@@ -16,7 +16,14 @@
  * Run:  node build/dist.mjs   (or: npm run dist)
  * ========================================================================== */
 
-import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, existsSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  rmSync,
+  cpSync,
+  existsSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
@@ -112,7 +119,8 @@ function copyWasm() {
     cpSync(WASM_SRC, resolve(DIST, "engine_bg.wasm"));
   } else {
     console.warn(
-      "dist: js/generated/wasm/engine_bg.wasm not found — did you run `npm run build:wasm`?",
+      "dist: js/generated/wasm/engine_bg.wasm not found — did you run " +
+        "`npm run build:wasm`?",
     );
   }
 }
@@ -123,7 +131,9 @@ async function main() {
   }
   if (!existsSync(HTML_SRC)) {
     // index.html is a build artifact generated from index.template.html.
-    throw new Error("dist: index.html not found — run `npm run codegen` first.");
+    throw new Error(
+      "dist: index.html not found — run `npm run codegen` first.",
+    );
   }
 
   rmSync(DIST, { recursive: true, force: true });

@@ -7,9 +7,10 @@
  *   - Plain click on an object → select just that one.
  *   - Shift-click on an object → toggle it in the current selection.
  *   - Drag on a selected object (not on a handle) → MOVE all selected objects
- *     by the same delta. If multiple objects are selected and the user clicks
- *     one of them without dragging, the selection collapses to that one (deferred
- *     — the collapse only happens at pointer-up if no move occurred).
+ *     by the same delta. If multiple objects are selected and the user
+ *     clicks one of them without dragging, the selection collapses to that
+ *     one (deferred — the collapse only happens at pointer-up if no move
+ *     occurred).
  *   - Click on empty canvas → start a RUBBER-BAND drag. The rect grows with
  *     the cursor, with VERTICAL direction-sensitive semantics:
  *       drag DOWNWARD (cursor.y > anchor.y) : CONTAIN — only objects whose
@@ -65,12 +66,44 @@ import type { Scene, SceneObject } from "../../generated/wasm/engine.js";
 import type { ToolHandler } from "../canvas-input.js";
 import type { WasmSelectionModel } from "../wasm-selection.js";
 import type { HandleDragController } from "../handles/drag.js";
+import type { HandleOverlay } from "../handles/overlay.js";
+import {
+  applyResize,
+  applyRotate,
+  boxCenter,
+  boxCorners,
+  collectTransformTargets,
+  rotatePoint,
+  scalePoint,
+  selectionVisualBox,
+} from "../handles/transform.js";
+import { computeSnap } from "../snap/index.js";
+import type { SnapContext, SnapStore } from "../snap/index.js";
 import { mapsToObjects } from "../svg-renderer.js";
+import type { ViewState, ViewStateData } from "../view-state.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Minimum displacement (scene units) before a click becomes a drag. */
 const DRAG_THRESHOLD = 2;
+
+/** Below this box extent (scene units) a resize axis is left unscaled. */
+const XFORM_EPS = 1e-6;
+
+type EdgeObject = Extract<SceneObject, { type: "edge" }>;
+
+/** Arrow-key nudge step (scene units = pt): 1 pt with no grid snap, else the
+ *  active grid snap step. */
+function nudgeStep(v: ViewStateData): number {
+  switch (v.gridSnap) {
+    case "fine":
+      return v.gridFineStep;
+    case "coarse":
+      return v.gridCoarseStep;
+    default:
+      return 1;
+  }
+}
 
 /**
  * Snapshot of the position data needed to translate a single scene object.
@@ -79,8 +112,13 @@ const DRAG_THRESHOLD = 2;
  * touch inside the gesture).
  */
 type ObjMoveSnap =
-  | { type: "node"; id: string; center:   { x: number; y: number } }
-  | { type: "edge"; id: string; start:    { x: number; y: number }; end: { x: number; y: number } }
+  | { type: "node"; id: string; center: { x: number; y: number } }
+  | {
+      type: "edge";
+      id: string;
+      start: { x: number; y: number };
+      end: { x: number; y: number };
+    }
   | { type: "text"; id: string; position: { x: number; y: number } };
 
 export class SelectTool implements ToolHandler {
@@ -92,7 +130,7 @@ export class SelectTool implements ToolHandler {
     anchor: Point;
     /** Selection that was active when the drag started — used for shift-add. */
     baseSelection: string[];
-    /** Whether shift was held at pointer-down (commit will TOGGLE, not replace). */
+    /** Shift held at pointer-down (commit will TOGGLE, not replace). */
     shiftHeld: boolean;
     /** Live rect element drawn into the ghost group. */
     rectEl: SVGRectElement;
@@ -100,19 +138,36 @@ export class SelectTool implements ToolHandler {
 
   /** Active drag-to-move gesture, if any. */
   private objMove: {
-    /** Snapped scene-space point at pointer-down, used as delta origin. */
-    anchor: Point;
+    /** RAW (unsnapped) scene point at pointer-down: the cursor-delta origin. */
+    rawAnchor: Point;
+    /** The dragged object's snap ANCHOR at pointer-down (edge start, node
+     *  centre, text/path anchor). This is the point fed to the snap engine as
+     *  the move proceeds, so the OBJECT — not the click point — snaps. */
+    refAnchor: Point;
     /** Position snapshots of every object to move; constant throughout drag. */
     snapshots: ObjMoveSnap[];
-    /** True once the pointer has moved past DRAG_THRESHOLD and beginGesture() was called. */
+    /** True once the pointer passed DRAG_THRESHOLD and beginGesture ran. */
     gestureStarted: boolean;
     /**
-     * When the user clicked on an object that was already part of a multi-selection
-     * without Shift, we defer the collapse to pointer-up (so that dragging still
-     * moves the whole group). This field holds the id to collapse to if no drag
+     * When the user clicked an object already part of a multi-selection
+     * without Shift, we defer the collapse to pointer-up (so dragging still
+     * moves the whole group). This field holds the id to collapse to if no
+     * drag
      * occurs; null means the selection was already changed immediately.
      */
     pendingSelectSingle: string | null;
+  } | null = null;
+
+  /** Active transform-box drag (resize/rotate of a multi-selection), if any. */
+  private xform: {
+    /** Index of the grabbed corner (0..3, TL/TR/BR/BL). */
+    index: number;
+    /** The four box corners at drag-start. */
+    corners0: Point[];
+    /** Box centre at drag-start. */
+    center0: Point;
+    /** Original snapshots of every transformed object (path → member edges). */
+    objs: SceneObject[];
   } | null = null;
 
   constructor(
@@ -125,6 +180,16 @@ export class SelectTool implements ToolHandler {
     private readonly ghost: SVGGElement,
     /** Handle drag controller; checked before rubber-band on every down. */
     private readonly dragController: HandleDragController,
+    /** Per-drag snap context: a whole-object move suppresses the moved objects
+     *  so they snap only to the OTHER, fixed objects (+ grid). */
+    private readonly snapContext: SnapContext,
+    /** Snap store + view state, so a drag can snap the moved object's ANCHOR
+     *  (not the click point) and an arrow-key nudge can read the grid step. */
+    private readonly snapStore: SnapStore,
+    private readonly viewState: ViewState,
+    /** Handle overlay — its transform box gives the corner handles, and we
+     *  feed it the live frame while a resize/rotate drag is in progress. */
+    private readonly overlay: HandleOverlay,
   ) {}
 
   onPointerDown(p: Point, ev: PointerEvent): void {
@@ -139,6 +204,12 @@ export class SelectTool implements ToolHandler {
     // Handle drags take priority: a click on a handle circle must not start
     // rubber-band selection or change the selection.
     if (this.dragController.tryStartDrag(p, ev)) {
+      try { this.svg.setPointerCapture(ev.pointerId); } catch { /* ok */ }
+      return;
+    }
+
+    // Transform-box corner: start a resize/rotate of the whole selection.
+    if (this.tryStartTransform(ev)) {
       try { this.svg.setPointerCapture(ev.pointerId); } catch { /* ok */ }
       return;
     }
@@ -164,8 +235,10 @@ export class SelectTool implements ToolHandler {
       if (!inMultiSel) {
         this.selection.select([id]);
       }
+      const rawAnchor = this.clientToSceneRaw(ev.clientX, ev.clientY);
       this.objMove = {
-        anchor: p,
+        rawAnchor,
+        refAnchor: this.objectAnchor(id) ?? rawAnchor,
         snapshots: this.captureSnapshots(inMultiSel ? currentSel : [id]),
         gestureStarted: false,
         pendingSelectSingle: inMultiSel ? id : null,
@@ -198,15 +271,34 @@ export class SelectTool implements ToolHandler {
       this.dragController.updateDrag(p, ev);
       return;
     }
+    if (this.xform !== null) {
+      this.updateTransform(p, ev);
+      return;
+    }
     if (this.objMove !== null) {
-      const dx = p.x - this.objMove.anchor.x;
-      const dy = p.y - this.objMove.anchor.y;
-      if (!this.objMove.gestureStarted && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
+      // The cursor delta is RAW (unsnapped) — snapping happens on the object's
+      // anchor below, not on the pointer.
+      const raw = this.clientToSceneRaw(ev.clientX, ev.clientY);
+      const rdx = raw.x - this.objMove.rawAnchor.x;
+      const rdy = raw.y - this.objMove.rawAnchor.y;
+      if (
+        !this.objMove.gestureStarted &&
+        Math.hypot(rdx, rdy) >= DRAG_THRESHOLD
+      ) {
         this.scene.beginGesture();
         this.objMove.gestureStarted = true;
+        // Moving whole objects: suppress them all from snap (they translate
+        // rigidly together), so the block snaps only to FIXED objects + grid.
+        this.snapContext.beginDrag(this.objMove.snapshots.map((s) => s.id));
       }
       if (this.objMove.gestureStarted) {
-        this.applyTranslation(this.objMove.snapshots, dx, dy);
+        const d = this.snappedDelta(
+          this.objMove.refAnchor,
+          rdx,
+          rdy,
+          ev.altKey,
+        );
+        this.applyTranslation(this.objMove.snapshots, d.x, d.y);
       }
       return;
     }
@@ -221,10 +313,19 @@ export class SelectTool implements ToolHandler {
       this.dragController.commitDrag();
       return;
     }
+    if (this.xform !== null) {
+      try { this.svg.releasePointerCapture(ev.pointerId); } catch { /* ok */ }
+      this.scene.endGesture();
+      this.snapContext.clear();
+      this.overlay.setActiveFrame(null);
+      this.xform = null;
+      return;
+    }
     if (this.objMove !== null) {
       try { this.svg.releasePointerCapture(ev.pointerId); } catch { /* ok */ }
       if (this.objMove.gestureStarted) {
         this.scene.endGesture();
+        this.snapContext.clear();
       } else if (this.objMove.pendingSelectSingle !== null) {
         // No drag happened: apply the deferred collapse now.
         this.selection.select([this.objMove.pendingSelectSingle]);
@@ -269,13 +370,45 @@ export class SelectTool implements ToolHandler {
     this.selection.select(next);
   }
 
+  /**
+   * Arrow keys nudge the whole selection by one step: 1 pt when grid snap is
+   * off, otherwise the active grid snap step (fine/coarse). One undo step per
+   * press. Returns true when handled so the page doesn't scroll.
+   */
+  onKey(ev: KeyboardEvent): boolean {
+    const step = nudgeStep(this.viewState.get());
+    let dx = 0;
+    let dy = 0;
+    switch (ev.key) {
+      case "ArrowLeft":  dx = -step; break;
+      case "ArrowRight": dx =  step; break;
+      case "ArrowUp":    dy = -step; break;
+      case "ArrowDown":  dy =  step; break;
+      default:
+        return false;
+    }
+    if (
+      this.dragController.isDragging() ||
+      this.objMove !== null ||
+      this.xform !== null
+    ) {
+      return false;
+    }
+    const snaps = this.captureSnapshots(this.scene.getSelection());
+    if (snaps.length === 0) return false;
+    this.scene.beginGesture();
+    this.applyTranslation(snaps, dx, dy);
+    this.scene.endGesture();
+    return true;
+  }
+
   onDeactivate(): void {
     this.abortGesture();
   }
 
   /** The pointer gesture was cancelled by the browser/OS (e.g. a macOS
    *  Control+click that fires a contextmenu, or capture lost). Tear down any
-   *  in-progress interaction so no inert rubber-band rectangle is left behind. */
+   *  in-progress interaction so no inert rubber-band rect is left behind. */
   onPointerCancel(): void {
     this.abortGesture();
   }
@@ -286,8 +419,17 @@ export class SelectTool implements ToolHandler {
     if (this.dragController.isDragging()) {
       this.dragController.cancelDrag();
     }
+    if (this.xform !== null) {
+      this.scene.endGesture();
+      this.snapContext.clear();
+      this.overlay.setActiveFrame(null);
+      this.xform = null;
+    }
     if (this.objMove !== null) {
-      if (this.objMove.gestureStarted) this.scene.endGesture();
+      if (this.objMove.gestureStarted) {
+        this.scene.endGesture();
+        this.snapContext.clear();
+      }
       this.objMove = null;
     }
     if (this.rubber !== null) {
@@ -297,7 +439,7 @@ export class SelectTool implements ToolHandler {
   }
 
   /* ------------------------------------------------------------------------ */
-  /* Internals                                                                 */
+  /* Internals                                                                */
   /* ------------------------------------------------------------------------ */
 
   /**
@@ -322,7 +464,10 @@ export class SelectTool implements ToolHandler {
     r.setAttribute("y", String(anchor.y));
     r.setAttribute("width", "0");
     r.setAttribute("height", "0");
-    r.setAttribute("fill", "var(--fdg-color-accent-soft, rgba(76,139,245,0.18))");
+    r.setAttribute(
+      "fill",
+      "var(--fdg-color-accent-soft, rgba(76,139,245,0.18))",
+    );
     r.setAttribute("stroke", "var(--fdg-color-accent, #2f6fe0)");
     r.setAttribute("stroke-width", "1");
     r.setAttribute("pointer-events", "none");
@@ -367,7 +512,11 @@ export class SelectTool implements ToolHandler {
    *
    * `anchor` and `cursor` are the rubber-band corners in SCENE coordinates.
    */
-  private objectsHitBy(anchor: Point, cursor: Point, contain: boolean): string[] {
+  private objectsHitBy(
+    anchor: Point,
+    cursor: Point,
+    contain: boolean,
+  ): string[] {
     const sceneCtm = this.sceneGroup.getScreenCTM();
     if (sceneCtm === null) return [];
 
@@ -442,35 +591,178 @@ export class SelectTool implements ToolHandler {
     return { minX, minY, maxX, maxY };
   }
 
+  /* ---- transform box (multi-selection resize / rotate) ------------------- */
+
   /**
-   * Fetches position snapshots for every id in the given list, skipping
-   * unknown or Path objects (Paths have no direct position to translate).
+   * Starts a transform-box drag if the press landed on a corner handle (and
+   * more than one object is selected). Captures the box + every target's
+   * original geometry; the gesture is committed on pointer-up.
+   */
+  private tryStartTransform(ev: PointerEvent): boolean {
+    const el = (ev.target as Element).closest("[data-xform-corner]");
+    if (!el) return false;
+    const index = Number(el.getAttribute("data-xform-corner"));
+    if (!Number.isInteger(index)) return false;
+    const ids = this.scene.getSelection();
+    if (ids.length <= 1) return false;
+    const box = selectionVisualBox(this.sceneGroup, ids);
+    if (!box) return false;
+    const objs = collectTransformTargets(this.scene, ids);
+    const corners0 = boxCorners(box);
+    this.xform = { index, corners0, center0: boxCenter(box), objs };
+    this.scene.beginGesture();
+    this.snapContext.beginDrag(objs.map((o) => o.id));
+    this.overlay.setActiveFrame(corners0);
+    return true;
+  }
+
+  /**
+   * Updates the active transform from the cursor. Default = RESIZE: a UNIFORM
+   * scale (sx === sy, so nothing is distorted) so the grabbed corner follows
+   * the SNAPPED cursor along the pivot→corner diagonal while the pivot (the
+   * opposite corner, or the centre with Shift) stays fixed. Alt = ROTATE
+   * around that same pivot, by the RAW (unsnapped) cursor angle.
+   */
+  private updateTransform(p: Point, ev: PointerEvent): void {
+    if (this.xform === null) return;
+    const { index, corners0, center0, objs } = this.xform;
+    const corner0 = corners0[index]!;
+    const pivot = ev.shiftKey ? center0 : corners0[(index + 2) % 4]!;
+
+    if (ev.altKey) {
+      const raw = this.clientToSceneRaw(ev.clientX, ev.clientY);
+      const a0 = Math.atan2(corner0.y - pivot.y, corner0.x - pivot.x);
+      const a1 = Math.atan2(raw.y - pivot.y, raw.x - pivot.x);
+      const theta = a1 - a0;
+      for (const o of objs) applyRotate(this.scene, o, pivot, theta);
+      this.overlay.setActiveFrame(
+        corners0.map((c) => rotatePoint(c, pivot, theta)),
+      );
+      return;
+    }
+
+    // Single uniform factor: project the (snapped) cursor onto the diagonal
+    // from the pivot to the grabbed corner. s = (v·d) / |d|², so the corner
+    // tracks ALONG the diagonal and x/y scale identically.
+    const dx = corner0.x - pivot.x;
+    const dy = corner0.y - pivot.y;
+    const lenSq = dx * dx + dy * dy;
+    const s =
+      lenSq < XFORM_EPS
+        ? 1
+        : ((p.x - pivot.x) * dx + (p.y - pivot.y) * dy) / lenSq;
+    for (const o of objs) applyResize(this.scene, o, pivot, s, s);
+    this.overlay.setActiveFrame(
+      corners0.map((c) => scalePoint(c, pivot, s, s)),
+    );
+  }
+
+  /**
+   * Fetches position snapshots for every id in the given list. A Path has no
+   * own coordinates, so it contributes the snapshots of its MEMBER EDGES (so
+   * dragging a path translates its outline). The `seen` set dedupes an edge
+   * that is both selected directly and referenced by a selected path.
    */
   private captureSnapshots(ids: readonly string[]): ObjMoveSnap[] {
     const snaps: ObjMoveSnap[] = [];
+    const seen = new Set<string>();
+    const pushEdge = (id: string, e: EdgeObject): void => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      snaps.push({
+        type: "edge", id,
+        start: { x: e.start.x, y: e.start.y },
+        end:   { x: e.end.x,   y: e.end.y   },
+      });
+    };
     for (const id of ids) {
+      if (seen.has(id)) continue;
       const raw = this.scene.getObject(id);
       if (raw == null) continue;
       const obj = mapsToObjects(raw) as SceneObject;
       switch (obj.type) {
         case "node":
-          snaps.push({ type: "node", id, center: { x: obj.center.x, y: obj.center.y } });
-          break;
-        case "edge":
+          seen.add(id);
           snaps.push({
-            type: "edge", id,
-            start: { x: obj.start.x, y: obj.start.y },
-            end:   { x: obj.end.x,   y: obj.end.y   },
+            type: "node",
+            id,
+            center: { x: obj.center.x, y: obj.center.y },
           });
           break;
-        case "text":
-          snaps.push({ type: "text", id, position: { x: obj.position.x, y: obj.position.y } });
+        case "edge":
+          pushEdge(id, obj);
           break;
-        // Path: skip — it's a list of EdgeRefs; the edges themselves may be
-        // separately selected and moved through their own snapshots.
+        case "text":
+          seen.add(id);
+          snaps.push({
+            type: "text",
+            id,
+            position: { x: obj.position.x, y: obj.position.y },
+          });
+          break;
+        case "path":
+          for (const ref of obj.edges) {
+            const er = this.scene.getObject(ref.id);
+            if (er == null) continue;
+            pushEdge(ref.id, mapsToObjects(er) as EdgeObject);
+          }
+          break;
       }
     }
     return snaps;
+  }
+
+  /**
+   * The point of `id` that should snap while it is dragged: the centre of a
+   * node, the first endpoint of an edge, the anchor of a text, or a path's
+   * first endpoint (its first member edge's start, or end when reversed).
+   * null when the id is unknown or empty.
+   */
+  private objectAnchor(id: string): Point | null {
+    const raw = this.scene.getObject(id);
+    if (raw == null) return null;
+    const obj = mapsToObjects(raw) as SceneObject;
+    switch (obj.type) {
+      case "node":
+        return { x: obj.center.x, y: obj.center.y };
+      case "edge":
+        return { x: obj.start.x, y: obj.start.y };
+      case "text":
+        return { x: obj.position.x, y: obj.position.y };
+      case "path": {
+        const ref = obj.edges[0];
+        if (!ref) return null;
+        const er = this.scene.getObject(ref.id);
+        if (er == null) return null;
+        const e = mapsToObjects(er) as EdgeObject;
+        return ref.reversed
+          ? { x: e.end.x, y: e.end.y }
+          : { x: e.start.x, y: e.start.y };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The (dx, dy) to translate the dragged objects by for a given RAW cursor
+   * delta. The object's snap ANCHOR is what snaps: we offer
+   * `refAnchor + rawDelta` to the snap engine and return the delta that lands
+   * the anchor on the chosen target. `bypass` (Alt held) returns the raw delta.
+   */
+  private snappedDelta(
+    refAnchor: Point,
+    rawDx: number,
+    rawDy: number,
+    bypass: boolean,
+  ): Point {
+    if (bypass) return { x: rawDx, y: rawDy };
+    const target = { x: refAnchor.x + rawDx, y: refAnchor.y + rawDy };
+    const snap = computeSnap(target, this.viewState.get(), this.snapStore, {
+      exclude: this.snapContext.exclude,
+      extraPoints: this.snapContext.extraPoints,
+    });
+    const landed = snap.snapped ? snap.point : target;
+    return { x: landed.x - refAnchor.x, y: landed.y - refAnchor.y };
   }
 
   /**
@@ -503,7 +795,7 @@ export class SelectTool implements ToolHandler {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                     */
+/* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
 /** Resolves the scene id of whatever the pointer event hit, via data-id. */

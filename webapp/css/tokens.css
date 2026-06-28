@@ -63,17 +63,11 @@
   --fdg-transition: 120ms ease;
 
   /* ---- Icon palette (build/icons.mjs maps the SVG colors to these) ------- *
-   * Theme-INDEPENDENT accents: a single unified red/green, and the blues kept
-   * at their drawn values (owner spec). The grayscale ink of the icons instead
-   * maps to the themed text/border/surface tokens below, so the icons adapt to
-   * light/dark automatically. The lens keeps its translucency via the element's
-   * own fill-opacity. */
+   * Theme-INDEPENDENT accents.                                               */
   --fdg-ic-red:      #bf3f3f;
-  --fdg-ic-dark-red: #bf3f3f;
-  --fdg-ic-green:    #3fbf3f;
-  --fdg-ic-blue:     #3f7fbf;
-  --fdg-ic-info:     #0000ff;
+  --fdg-ic-dark-red: #ff3f3f;
   --fdg-ic-lens:     #00bfff;
+  --fdg-ic-white:    #ffffff;
 }
 
 /* =============================================================================
@@ -101,6 +95,10 @@
   --fdg-color-hover:         rgba(255, 255, 255, 0.06);
   --fdg-color-active:        rgba(255, 255, 255, 0.10);
   --fdg-color-shadow:        rgba(0, 0, 0, 0.45);
+  /* Icons                                                                    */
+  --fdg-ic-green:            #3fdf3f;
+  --fdg-ic-blue:             #5f9fff;
+  --fdg-ic-info:             #7f7fff;
 }
 
 /* ---- Light palette ------------------------------------------------------- */
@@ -120,6 +118,10 @@
   --fdg-color-hover:         rgba(0, 0, 0, 0.05);
   --fdg-color-active:        rgba(0, 0, 0, 0.08);
   --fdg-color-shadow:        rgba(0, 0, 0, 0.20);
+  /* Icons                                                                    */
+  --fdg-ic-green:            #3f9f3f;
+  --fdg-ic-blue:             #3f7fbf;
+  --fdg-ic-info:             #0000ff;
 }
 
 /* ---- System theme: follow the OS preference ------------------------------ *
@@ -130,7 +132,7 @@
     --fdg-color-bg:            #f3f4f6;
     --fdg-color-surface:       #ffffff;
     --fdg-color-surface-2:     #f0f1f3;
-    --fdg-color-canvas:        #d9dbe0;
+    --fdg-color-canvas:        #d9dbe0;  /* off-page area is grey so the white A4 page stands out */
     --fdg-color-grid:          rgba(0, 0, 0, 0.05);
     --fdg-color-page:          #ffffff;
     --fdg-color-page-border:   #a0a3a8;
@@ -142,6 +144,10 @@
     --fdg-color-hover:         rgba(0, 0, 0, 0.05);
     --fdg-color-active:        rgba(0, 0, 0, 0.08);
     --fdg-color-shadow:        rgba(0, 0, 0, 0.20);
+    /* Icons                                                                  */
+    --fdg-ic-green:            #3f9f3f;
+    --fdg-ic-blue:             #3f7fbf;
+    --fdg-ic-info:             #0000ff;
   }
 }
 

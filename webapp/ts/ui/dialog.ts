@@ -3,7 +3,7 @@
  * -----------------------------------------------------------------------------
  * A single, generic modal used for every "interaction window" the editor needs
  * — built once, used everywhere (owner's call):
- *   - error / info messages   → `showMessage` / `showError`
+ *   - error / info messages    → `showMessage` / `showError`
  *   - text input & editing     → `promptText` (TextTool insert / edit)
  *   - About box                → `showMessage` with the app blurb
  *
@@ -101,7 +101,7 @@ export function openModal(spec: ModalSpec): Promise<string> {
         ev.stopPropagation();
         close(dismissId);
       } else if (ev.key === "Enter" && primaryId !== null) {
-        // Enter confirms — except in a multi-line textarea where it's a newline.
+        // Enter confirms — but in a multi-line textarea it's a newline.
         const tag = (ev.target as HTMLElement | null)?.tagName;
         if (tag !== "TEXTAREA") {
           ev.preventDefault();
@@ -124,7 +124,7 @@ export function openModal(spec: ModalSpec): Promise<string> {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Thin helpers                                                                */
+/* Thin helpers                                                               */
 /* -------------------------------------------------------------------------- */
 
 /** A titled message with a single OK button. Resolves when dismissed. */
@@ -146,7 +146,10 @@ export function showError(message: string): Promise<void> {
  * string on OK, or null on Cancel / Escape / backdrop. `initial` pre-fills the
  * field (and is selected) for editing.
  */
-export function promptText(title: string, initial = ""): Promise<string | null> {
+export function promptText(
+  title: string,
+  initial = "",
+): Promise<string | null> {
   const input = document.createElement("input");
   input.type = "text";
   input.className = "fdg-modal__input";
