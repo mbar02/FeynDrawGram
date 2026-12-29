@@ -35,4 +35,4 @@ latex/tests/
 # TeX build output (docs + CTAN zip, regenerated with `make -C tex ctan`)
 tex/build/
 
-*/CONTROLLI_RILASCIO.md
+CONTROLLI_RILASCIO.md
