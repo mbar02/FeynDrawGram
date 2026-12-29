@@ -1,0 +1,372 @@
+/* =============================================================================
+ * ui/snap/targets.ts — Build snap targets from the scene + view state
+ * -----------------------------------------------------------------------------
+ * Single dispatch on `SceneObject.type` to enumerate the 0-D and 1-D targets
+ * each scene object contributes, filtered by the `objectSnap` flags in
+ * ViewState. Same pattern the renderer uses (`renderNode` / `renderEdge`
+ * /…): all the logic lives in this one file, switch'ed on the discriminant,
+ * easy to read top-to-bottom.
+ *
+ * The grid contributes its own 1-D targets via `gridTargetsFor(...)`: for
+ * any pointer position, only the two nearest grid lines (one vertical, one
+ * horizontal) are emitted — the rest of the infinite grid would never beat
+ * them anyway, and producing only the two relevant lines keeps the snap
+ * loop's working set tiny.
+ *
+ * This file is the ONLY place that needs to know how each scene object
+ * maps into snap targets. Adding a new kind of target (e.g. node bounding
+ * box corners) means adding entries here, nothing in the engine itself.
+ *
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * ========================================================================== */
+
+import {
+  directionDeg,
+  distance,
+  isLoop,
+  loopAxisPoint,
+  midpoint,
+  polarOffset,
+  rotateAround,
+  type Point,
+} from "../../core/geometry.js";
+import type {
+  Scene,
+  SceneObject,
+  Tangent,
+} from "../../generated/wasm/engine.js";
+import type { ViewStateData } from "../view-state.js";
+import {
+  ArcTarget,
+  BezierTarget,
+  EllipseTarget,
+  LineTarget,
+  SegmentTarget,
+} from "./primitives.js";
+import { MIN_NODE_INTERACTIVE_PX, nodeMaxDim } from "../node-metrics.js";
+import { placeMarkers } from "../render/marker.js";
+import type { SnapTarget0D, SnapTarget1D } from "./types.js";
+
+/* -------------------------------------------------------------------------- */
+/* Public entry points                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One 1-D contribution: the curve plus an optional ZOOM GATE — the view zoom
+ * below which the curve (and any intersection derived from it) must be
+ * ignored. The gate is resolved at QUERY time by the engine, not here: the
+ * SnapStore is zoom-independent (it only rebuilds on flag changes), so a
+ * build-time gate would freeze whatever zoom happened to be current.
+ */
+export interface Contribution1D {
+  target: SnapTarget1D;
+  minZoom?: number;
+}
+
+/**
+ * Enumerates every 0-D and 1-D snap target contributed by a scene object,
+ * filtered by the current objectSnap flags. The arrays are returned together
+ * so the store can iterate both without re-dispatching.
+ */
+export function targetsForObject(
+  obj: SceneObject,
+  view: ViewStateData,
+  scene: Scene,
+): { p0: SnapTarget0D[]; p1: Contribution1D[] } {
+  const p0: SnapTarget0D[] = [];
+  const p1: Contribution1D[] = [];
+  // Hidden objects (Layers panel eye) contribute NO snap targets. The store
+  // re-derives contributions on the `updated` event setVisible emits, so a
+  // toggle adds/removes the targets (and their intersections) automatically.
+  if (obj.visible === false) return { p0, p1 };
+  const add1 = (target: SnapTarget1D, minZoom?: number): void => {
+    p1.push(minZoom === undefined ? { target } : { target, minZoom });
+  };
+  const flags = view.objectSnap;
+
+  switch (obj.type) {
+    case "node": {
+      if (flags.nodeCenters) {
+        p0.push({ kind: "0d", point: obj.center, label: "node center" });
+      }
+      if (flags.nodeBorders) {
+        // The node's OUTLINE as 1-D targets: an EllipseTarget for round
+        // silhouettes, segment/bezier edges for the polygonal ones. Gated by
+        // screen size at QUERY time: below `minZoom` the node is too small on
+        // screen to border-snap (matching the handle overlay), and only its
+        // center (above) stays snappable. maxDim·zoom ≥ THRESHOLD ⟺
+        // zoom ≥ THRESHOLD/maxDim.
+        const maxDim = nodeMaxDim(obj.shape);
+        if (maxDim > 0) {
+          const minZoom = MIN_NODE_INTERACTIVE_PX / maxDim;
+          for (const t of nodeBorderTargets(obj)) add1(t, minZoom);
+        }
+      }
+      return { p0, p1 };
+    }
+
+    case "edge": {
+      if (flags.edgeEndpoints) {
+        p0.push({ kind: "0d", point: obj.start, label: "edge start" });
+        p0.push({ kind: "0d", point: obj.end, label: "edge end" });
+      }
+      if (flags.edgeMidpoints) {
+        // Midpoint of the chord (straight line start→end). For arcs the
+        // geometric midpoint of the curve is at `arcCenters` below.
+        p0.push({
+          kind: "0d",
+          point: midpoint(obj.start, obj.end),
+          label: "edge midpoint",
+        });
+      }
+      if (
+        flags.arcCenters &&
+        obj.curvature.kind === "arc" &&
+        obj.curvature.sagitta !== 0
+      ) {
+        // Center of the supporting circle of the arc — the point the
+        // arc curves AROUND. Independent from edgeMidpoints (the chord
+        // midpoint): both can be on simultaneously, they're two
+        // different snap targets. We reuse ArcTarget's closed-form
+        // geometry so the sign convention stays in sync with
+        // intersect.ts / closest. A loop (coincident endpoints) has no
+        // chord, so its center is derived from the loop `angle` instead.
+        const center = isLoop(obj)
+          ? loopCenter(obj.start, obj.curvature.sagitta, obj.angle)
+          : new ArcTarget(obj.start, obj.end, obj.curvature.sagitta).center();
+        p0.push({ kind: "0d", point: center, label: "arc center" });
+      }
+      if (flags.edgePointsOnCurve) {
+        // 1-D target representing the edge's BASE geometry — never the
+        // wavy/springy modulated polyline; snap must always reference the
+        // underlying smooth curve so it stays stable under line-type
+        // changes. Dispatch on `curvature.kind`:
+        //   - Arc with non-zero sagitta → ArcTarget
+        //   - Bezier → BezierTarget (Newton + subdivision)
+        //   - everything else (straight chord) → SegmentTarget
+        const c = obj.curvature;
+        if (c.kind === "arc" && c.sagitta !== 0) {
+          if (isLoop(obj)) {
+            // Full-circle loop: a circle (degenerate ellipse) at the loop
+            // center, radius |sagitta|. ArcTarget needs a chord, which a loop
+            // lacks, so use EllipseTarget instead.
+            const r = Math.abs(c.sagitta);
+            add1(
+              new EllipseTarget(
+                loopCenter(obj.start, c.sagitta, obj.angle),
+                r,
+                r,
+                0,
+                "edge loop",
+              ),
+            );
+          } else {
+            add1(new ArcTarget(obj.start, obj.end, c.sagitta, "edge arc"));
+          }
+        } else if (c.kind === "bezier") {
+          add1(
+            new BezierTarget(
+              obj.start,
+              obj.end,
+              c.startTangent,
+              c.endTangent,
+              "edge bezier",
+            ),
+          );
+        } else {
+          add1(new SegmentTarget(obj.start, obj.end, "edge segment"));
+        }
+      }
+      if (flags.bezierTangentHandles && obj.curvature.kind === "bezier") {
+        // Two infinite tangent guide lines, one through each endpoint,
+        // along the Bezier's tangent direction at that endpoint. Contributes
+        // even when the edge is NOT the one being edited — exactly to let
+        // the user line up a NEW curve with an existing one's tangents.
+        const tStart = obj.curvature.startTangent;
+        const tEnd = obj.curvature.endTangent;
+        add1(
+          new LineTarget(
+            obj.start,
+            polarOffset({ x: 0, y: 0 }, tStart.angle, 1),
+            "bezier start tangent",
+          ),
+        );
+        add1(
+          new LineTarget(
+            obj.end,
+            polarOffset({ x: 0, y: 0 }, tEnd.angle, 1),
+            "bezier end tangent",
+          ),
+        );
+      }
+      if (flags.markerCenters) {
+        for (const { center } of placeMarkers(scene, obj)) {
+          p0.push({ kind: "0d", point: center, label: "marker center" });
+        }
+      }
+      return { p0, p1 };
+    }
+
+    case "text": {
+      if (flags.nodeCenters) {
+        // Text doesn't have a dedicated flag; treat it the same way as a
+        // node center for now. If users complain we add a `textPositions`
+        // flag — the dispatch is one line.
+        p0.push({ kind: "0d", point: obj.position, label: "text position" });
+      }
+      return { p0, p1 };
+    }
+
+    case "path": {
+      // Paths contribute no targets of their own — they REFERENCE other
+      // edges, which already emit their own snap targets when enumerated.
+      return { p0, p1 };
+    }
+  }
+}
+
+/**
+ * The points through which `objs` snap when they are moved as a block: the 0-D
+ * targets they offer to other objects. Node centers, text positions and edge
+ * endpoints are included even when their flag is off, since the flags choose
+ * what to snap TO and a moved object always needs a point of its own. The first
+ * point is the anchor of the first object: the one that follows the grid.
+ */
+export function snapPointsOf(
+  objs: readonly SceneObject[],
+  view: ViewStateData,
+  scene: Scene,
+): Point[] {
+  const objectSnap = {
+    ...view.objectSnap,
+    nodeCenters: true,
+    edgeEndpoints: true,
+  };
+  return objs.flatMap((o) =>
+    targetsForObject(o, { ...view, objectSnap }, scene).p0.map((t) => t.point),
+  );
+}
+
+/**
+ * Two 1-D grid-line targets local to the pointer: one vertical (x = nearest
+ * multiple of step) and one horizontal (y = nearest multiple of step), with
+ * `step` chosen by `gridSnap` (`none` → no targets, `fine` → fine step,
+ * `coarse` → coarse step). Returning only the two relevant lines avoids
+ * enumerating "every grid line in the scene" (which is uncountably many for
+ * an infinite grid) and keeps the snap loop's working set tiny.
+ */
+export function gridTargetsFor(
+  pointer: Point,
+  view: ViewStateData,
+): SnapTarget1D[] {
+  if (view.gridSnap === "none") return [];
+  const step =
+    view.gridSnap === "fine" ? view.gridFineStep : view.gridCoarseStep;
+  if (step <= 0) return [];
+  const xLine = Math.round(pointer.x / step) * step;
+  const yLine = Math.round(pointer.y / step) * step;
+  return [
+    new LineTarget(
+      { x: xLine, y: 0 },
+      { x: 0, y: 1 },
+      "grid vertical",
+      true,
+    ),
+    new LineTarget(
+      { x: 0, y: yLine },
+      { x: 1, y: 0 },
+      "grid horizontal",
+      true,
+    ),
+  ];
+}
+
+/**
+ * The 1-D snap targets for a node's BORDER (its drawn silhouette), rotated by
+ * the node's `direction` around its center — matching how the renderer draws
+ * the shape (`translate(center) rotate(direction)`).
+ *   - ellipse / otimes / ocross / odot → one EllipseTarget (the outer ellipse);
+ *   - box / boxcross            → the 4 rectangle edges;
+ *   - arrow                     → 2 straight edges + 1 cubic (the bulged back);
+ *   - cross                     → the 2 stroke arms (its only geometry).
+ */
+function nodeBorderTargets(
+  n: Extract<SceneObject, { type: "node" }>,
+): SnapTarget1D[] {
+  const { center, direction, shape } = n;
+  // Local (shape-space, centered at 0) → world.
+  const w = (lx: number, ly: number): Point =>
+    rotateAround({ x: center.x + lx, y: center.y + ly }, center, direction);
+  const seg = (a: Point, b: Point): SegmentTarget =>
+    new SegmentTarget(a, b, "node border");
+  // A cubic tangent (angle in degrees, length) pointing from a world endpoint
+  // toward a world control point — lets us rebuild a BezierTarget directly from
+  // control points expressed in world space (matching the renderer's path).
+  const tan = (from: Point, ctrl: Point): Tangent => ({
+    angle:  directionDeg(from, ctrl),
+    length: distance(from, ctrl),
+  });
+
+  switch (shape.kind) {
+    case "ellipse":
+      return [
+        new EllipseTarget(center, shape.rx, shape.ry, direction, "node border"),
+      ];
+    case "otimes":
+    case "ocross":
+    case "odot":
+      return [
+        new EllipseTarget(
+          center,
+          shape.width / 2,
+          shape.height / 2,
+          direction,
+          "node border",
+        ),
+      ];
+    case "box":
+    case "boxcross": {
+      const hx = shape.width / 2;
+      const hy = shape.height / 2;
+      const a = w(-hx, -hy);
+      const b = w(hx, -hy);
+      const c = w(hx, hy);
+      const d = w(-hx, hy);
+      return [seg(a, b), seg(b, c), seg(c, d), seg(d, a)];
+    }
+    case "arrow": {
+      // Mirrors the renderer's path (render/glyph.ts, "arrow" case):
+      //   M (-hx, hy) → L (hx, 0) → L (-hx, -hy)
+      //               → cubic back, bulging toward +x, ending at (-hx, hy).
+      // So the silhouette is 2 straight edges + 1 cubic back. Snapping
+      // the cubic (rather than a straight base) makes projection AND
+      // intersections track the real outline.
+      const hx = shape.width / 2;
+      const hy = shape.height / 2;
+      const tip = w(hx, 0);
+      const top = w(-hx, -hy); // top-left corner
+      const bot = w(-hx, hy); // bottom-left corner
+      // Back cubic control points (renderer-relative ctrls from `top`:
+      // (hx/4, hy/2) then (hx/4, 3·hy/2)) expressed in local → world space.
+      const c1 = w((-3 * hx) / 4, -hy / 2); // near `top`
+      const c2 = w((-3 * hx) / 4, hy / 2); // near `bot`
+      return [
+        seg(bot, tip),
+        seg(tip, top),
+        new BezierTarget(top, bot, tan(top, c1), tan(bot, c2), "node border"),
+      ];
+    }
+    case "cross": {
+      const hx = shape.width / 2;
+      const hy = shape.height / 2;
+      return [seg(w(-hx, 0), w(hx, 0)), seg(w(0, -hy), w(0, hy))];
+    }
+  }
+}
+
+/** Center of the circle a loop draws. */
+function loopCenter(anchor: Point, sagitta: number, angleDeg = 0): Point {
+  return loopAxisPoint(anchor, angleDeg, Math.abs(sagitta));
+}

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 64 24"
+   width="64"
+   height="24"
+   version="1.1"
+   id="svg28"
+   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   sodipodi:docname="line-gluon.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs28">
+    <defs
+       id="defs1" />
+    <defs
+       id="defs2" />
+  </defs>
+  <sodipodi:namedview
+     id="namedview28"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="2.768867"
+     inkscape:cx="9.751281"
+     inkscape:cy="-30.156739"
+     inkscape:window-width="1496"
+     inkscape:window-height="910"
+     inkscape:window-x="0"
+     inkscape:window-y="29"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg28" />
+  <path
+     d="m 14.14998,12.001082 q 0.45281,-1.2108 1.55106,-2.1092202 1.15463,-0.94454 2.67935,-1.25717 1.54808,-0.31741 3.06629,0.10274 1.48786,0.41175 2.55553,1.4211402 1.0131,0.95779 1.35343,2.16545 0.31661,1.12349 -0.0544,2.03499 -0.3486,0.85638 -1.09929,1.08248 -0.7384,0.22239 -1.35909,-0.30734 -0.64569,-0.55106 -0.72887,-1.57299 -0.0893,-1.09752 0.53678,-2.2032 0.66901,-1.18144 1.92659,-1.9434102 1.30818,-0.79263 2.87911,-0.89854 1.57894,-0.10645 3.00957,0.50931 1.38834,0.59755 2.26526,1.7114102 0.82584,1.04898 0.94685,2.22217 0.11247,1.09032 -0.41305,1.83524 -0.49872,0.70694 -1.2651,0.70694 -0.76638,0 -1.2651,-0.70694 -0.52552,-0.74492 -0.41305,-1.83524 0.12101,-1.17319 0.94685,-2.22217 0.87692,-1.1138602 2.26526,-1.7114102 1.43063,-0.61576 3.00957,-0.50931 1.57093,0.10591 2.87911,0.89854 1.25758,0.7619702 1.92659,1.9434102 0.62611,1.10568 0.53678,2.2032 -0.0832,1.02193 -0.72887,1.57299 -0.62069,0.52973 -1.35909,0.30734 -0.75069,-0.2261 -1.09929,-1.08248 -0.37103,-0.9115 -0.0544,-2.03499 0.34033,-1.20766 1.35343,-2.16545 1.06767,-1.0093902 2.55553,-1.4211402 1.51821,-0.42015 3.06629,-0.10274 1.52472,0.31263 2.67935,1.25717 1.09825,0.8984202 1.55106,2.1092202"
+     stroke="#000000"
+     stroke-width="1.5"
+     stroke-linecap="round"
+     fill="none"
+     pointer-events="none"
+     id="path6" />
+</svg>

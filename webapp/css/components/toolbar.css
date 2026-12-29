@@ -1,0 +1,91 @@
+/* =============================================================================
+ * components/toolbar.css — Horizontal tool strip
+ * -----------------------------------------------------------------------------
+ * Elementary drawing tools (select, lines, photons, gluons, blob, text, ...).
+ * Buttons are generated from the YAML config at build time.
+ * The active tool carries the [aria-pressed="true"] state.
+ *
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * ========================================================================== */
+
+.fdg-toolbar {
+  display: flex;
+  align-items: center;
+  height: var(--fdg-toolbar-h);
+  padding: 0 var(--fdg-space-2);
+  gap: var(--fdg-space-1);
+  overflow-x: auto;        /* scrolls horizontally on narrow screens */
+  scrollbar-width: thin;
+}
+
+/* Square tool button with an icon */
+.fdg-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--fdg-radius-sm);
+  color: var(--fdg-color-text);
+  transition: background var(--fdg-transition);
+  flex: 0 0 auto;
+}
+
+.fdg-tool:hover {
+  background: var(--fdg-color-hover);
+}
+
+.fdg-tool[aria-pressed="true"] {
+  background: var(--fdg-color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--fdg-color-accent);
+}
+
+.fdg-tool svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Quick / Advanced switch: two joined buttons */
+.fdg-mode-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  margin-right: var(--fdg-space-2);
+  background: var(--fdg-color-surface-2);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-md);
+}
+
+.fdg-mode-switch button {
+  padding: var(--fdg-space-1) var(--fdg-space-3);
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
+  border-radius: var(--fdg-radius-sm);
+  transition: background var(--fdg-transition);
+}
+
+.fdg-mode-switch button:hover {
+  color: var(--fdg-color-text);
+}
+
+.fdg-mode-switch button[aria-pressed="true"] {
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--fdg-color-accent);
+}
+
+/* Separator between tool groups */
+.fdg-toolbar__sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 var(--fdg-space-2);
+  background: var(--fdg-color-border);
+  flex: 0 0 auto;
+}
+
+/* Pushes any secondary controls to the right */
+.fdg-toolbar__spacer {
+  flex: 1 1 auto;
+}

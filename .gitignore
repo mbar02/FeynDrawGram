@@ -1,1 +1,38 @@
 .DS_Store
+
+# AI support
+CLAUDE.md
+SESSION_SUMMARY.md
+
+# Compiled TypeScript output (regenerated with `tsc`)
+webapp/js/
+
+# Code generated from config/menu.yaml (regenerated with `npm run codegen`)
+webapp/ts/generated/
+
+# Generated app shell — built from index.template.html by `npm run codegen`.
+# The hand-written HTML source is webapp/index.template.html.
+webapp/index.html
+
+# Clean deploy folder (regenerated with `npm run dist`)
+webapp/dist/
+
+# Node dependencies (build toolchain)
+node_modules/
+
+# Rust build artifacts (regenerated with `cargo` / `wasm-pack`)
+webapp/engine/target/
+webapp/engine/Cargo.lock
+
+# WASM build output (regenerated with `npm run build:wasm`)
+# Note: lives under ts/generated/ so tsc can resolve the .d.ts under rootDir.
+webapp/ts/generated/wasm/
+
+# Typst/LaTeX tests
+typst/tests/
+latex/tests/
+
+# TeX build output (docs + CTAN zip, regenerated with `make -C tex ctan`)
+tex/build/
+
+CONTROLLI_RILASCIO.md

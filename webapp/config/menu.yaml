@@ -1,0 +1,61 @@
+# =============================================================================
+# menu.yaml — Declarative definition of the TOOLBAR
+# -----------------------------------------------------------------------------
+# This file is the source for the horizontal tool strip. A build-time script
+# (build/codegen.mjs) reads it and injects the tool buttons into index.html.
+#
+# The MENUBAR is NOT defined here: it lives in ts/core/menus.ts (typed TS, the
+# single source of truth), so menu actions are real, type-checked functions.
+# Object types and their editable PROPERTIES live in ts/core/objects.ts.
+#
+# The toolbar holds ONE tool per scene object type, plus the navigation tools
+# Select and Pan. Quick presets (e.g. "photon" = a wavy edge) are NOT tools:
+# they live in ts/core/presets.ts and are offered by the property panel's
+# preset bar, not on this strip. Every tool id here must be a valid ToolId
+# ("select" | "pan" | ObjectType, see ts/types.ts).
+#
+# SCHEMA (field description)
+# -----------------------------------------------------------------------------
+# toolbar:                 # horizontal tool strip (ordered list)
+#   - id: <string>         #   tool id ("select" or a scene ObjectType)
+#     label: <string>      #   human-readable label (tooltip + status bar)
+#     shortcut: <string>   #   (opt.) hotkey, e.g. "V"
+#     icon: <string>       #   (opt.) icon name
+#   - separator: true      #   separator between tool groups
+#
+# Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+# Authors: Martino Barbieri, Luigi de Gennaro
+# SPDX-License-Identifier: GPL-3.0-or-later
+# =============================================================================
+
+toolbar:
+  - id: select
+    label: Select
+    shortcut: "Escape"
+    icon: cursor
+  - id: pan
+    label: Pan
+    shortcut: "M"
+    icon: hand
+
+  - separator: true
+
+  - id: node
+    label: Node
+    shortcut: "P"
+    icon: node
+  - id: edge
+    label: Edge
+    shortcut: "L"
+    icon: edge
+  - id: path
+    label: Path
+    shortcut: "F"
+    icon: polyline
+
+  - separator: true
+
+  - id: text
+    label: Text
+    shortcut: "T"
+    icon: text

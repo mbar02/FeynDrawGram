@@ -5,14 +5,27 @@ You can try it live [here](https://mbarbieri.it/feyndrawgram/).
 
 ## Features
 
-* **Multi-format Export:** Generate pure `tikzpicture` environments for LaTeX or `cetz.canvas` blocks for Typst. You can also export your work as an SVG image or save/load it as a JSON file.
+* **Multi-format Export:** Export a `.tex` file for LaTeX or a `.tfdg` file for Typst, both drawn by the `feyndrawgram` package. You can also export SVG, PNG and PDF, or save/load the diagram as JSON.
 * **Custom Propagators:** Native support for straight or curved solid lines, dashed lines, photons (wavy), gluons (springs/coils), and gravitons (double wavy).
-* **Extra Toolset:** Add blobs, boxes, and text labels. Text labels are exported as native document text, meaning you can write full LaTeX or Typst math formulas right in the web app (e.g., `$\sqrt{s}$` or `$p_1$`).
+* **Extra Toolset:** Add blobs, boxes, and text labels. Source-code labels are typeset by your document, in LaTeX or Typst; MathJax labels are previewed in the app and keep their size and color.
 
 ## Usage & Dependencies
 
-FeynDrawGram generates clean, self-contained code blocks. To compile the exported files, make sure your document preamble includes the necessary packages (you can find them on the website).
+The exported files need the `feyndrawgram` package for LaTeX or Typst, plus any package your labels use.
 
 ## Feedback & Bugs
 
-For comments, suggestions, or bug reports, feel free to contact me.
+For comments, suggestions, or bug reports, please [open an issue on GitHub](https://github.com/mbar02/FeynDrawGram/issues) or write to [martino@mbarbieri.it](mailto:martino@mbarbieri.it).
+
+## Authors
+
+Martino Barbieri, Luigi de Gennaro
+
+## License
+
+Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro. The web app, the Typst package and the
+LaTeX package are free software, released under the GNU General Public License,
+version 3 or (at your option) any later version. See [LICENSE](LICENSE).
+
+The web app includes [MathJax](webapp/vendor/mathjax/README.md) (Apache-2.0) and
+[Rust libraries](webapp/vendor/rust/LICENSES.txt) under the MIT license.

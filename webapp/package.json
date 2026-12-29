@@ -1,0 +1,23 @@
+{
+  "name": "feyndrawgram-webapp",
+  "version": "2.0.0",
+  "description": "FeynDrawGram web interface.",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "codegen": "node build/codegen.mjs",
+    "build:wasm": "node build/wasm.mjs && node build/sync-wasm.mjs",
+    "build": "npm run build:wasm && npm run codegen && tsc -p tsconfig.json",
+    "watch": "tsc -p tsconfig.json --watch",
+    "dev": "npm run build:wasm && npm run codegen && tsc -p tsconfig.json --watch",
+    "dist": "npm run build && node build/dist.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.5.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}

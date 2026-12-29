@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<!-- =========================================================================
+     index.template.html — the HAND-WRITTEN source of the app shell.
+     This file contains ONLY non-generated markup. `npm run codegen`
+     (build/codegen.mjs) reads it, fills the FDG:*:START/END marker sections
+     with the menubar/toolbar/dropdown markup (generated from ts/core/menus.ts
+     and config/menu.yaml), and writes the result to index.html — which is a
+     BUILD ARTIFACT (gitignored): edit THIS file, never index.html.
+
+     Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+     Authors: Martino Barbieri, Luigi de Gennaro
+     SPDX-License-Identifier: GPL-3.0-or-later
+     ========================================================================= -->
+<html lang="en" data-theme="system">
+  <head>
+		<title>FeynDrawGram</title>
+    <meta charset="UTF-8" />
+		<meta name="keywords" content="feyndrawgram, feynman, diagram, diagrams, diagramma, qft, draw, latex, typst, tikz, cetz, svg, vectorial, cosmological, correlator">
+		<meta name="description" content="Modern web app for creating LaTeX and Typst code from Feynman diagrams.">
+		<meta name="author" content="Martino Barbieri, Luigi de Gennaro">
+    <meta name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+		<link rel="canonical" href="https://mbarbieri.it/feyndrawgram/">
+		<link rel="stylesheet" href="css/main.css">
+    <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
+		<!-- MathJax (vendored, Apache-2.0) — renders `mathJax`-mode text labels.
+		     The config MUST be set before tex-svg.js loads. `fontCache: "none"`
+		     inlines glyph paths so each produced <svg> is self-contained (needed
+		     for cloning labels into standalone image/PDF exports). We call
+		     MathJax.tex2svg directly, so page auto-typesetting stays off.
+		     `paths.fonts` keeps the fonts local (default: a CDN); without
+		     `linebreaks.inline: false` a formula is split into several <svg>;
+		     `enrich: false` turns off the speech features, which we don't ship. -->
+		<script>
+			window.MathJax = {
+				loader: { paths: { fonts: "[mathjax]/fonts" } },
+				svg: { fontCache: "none", linebreaks: { inline: false } },
+				options: { enableMenu: false, menuOptions: { settings: { enrich: false } } },
+				startup: { typeset: false }
+			};
+		</script>
+		<script defer src="vendor/mathjax/tex-svg.js"></script>
+		<!-- GoatCounter: visit statistics without cookies. It ignores localhost and
+		     file://. What it collects is described in Help > About (PRIVACY_TEXT
+		     in ts/ui/actions.ts): keep the two in step. -->
+		<script data-goatcounter="https://mbarbieri.goatcounter.com/count"
+		        async src="https://gc.zgo.at/count.js"></script>
+	</head>
+
+<body>
+  <div class="fdg-app" id="fdg-app" data-panel-open="false">
+
+    <!-- ============================ MENUBAR ============================ *
+         Thin top bar. The entries (File, Edit, View, Theme, Help) are
+         injected between the markers below by build/codegen.mjs when it
+         generates index.html from this template. They are STATIC HTML: the
+         browser sees them on load and ts/ui/menubar.ts only attaches
+         behavior. Items are vertically aligned with the brand text.        -->
+    <header class="fdg-menubar" id="fdg-menubar" role="menubar" aria-label="Main menu">
+      <span class="fdg-menubar__brand" id="fdg-menubar-brand"
+            role="button" tabindex="0"
+            title="About FeynDrawGram" aria-label="About FeynDrawGram">
+        <img src="images/logo.svg" alt="" />
+        <span>FeynDrawGram</span>
+      </span>
+
+      <nav class="fdg-menubar__items" id="fdg-menubar-items">
+        <!-- FDG:MENUBAR:START -->
+        <!-- FDG:MENUBAR:END -->
+      </nav>
+    </header>
+
+    <!-- ============================ TOOLBAR ============================ *
+         Elementary tools, injected between the markers at codegen time.
+         The trailing controls (panel toggle) carry data-keep and are NOT
+         generated.                                                         -->
+    <div class="fdg-toolbar" id="fdg-toolbar" role="toolbar" aria-label="Tools">
+      <!-- FDG:TOOLBAR:START -->
+      <!-- FDG:TOOLBAR:END -->
+
+      <span class="fdg-toolbar__spacer" data-keep></span>
+
+      <!-- Editor mode switch (behavior in ts/ui/editor-mode.ts) — kept -->
+      <div class="fdg-mode-switch" id="fdg-mode-switch" data-keep role="group" aria-label="Editor mode">
+        <button type="button" data-mode="quick" title="Presets only; double-click an object to edit its properties">Quick</button>
+        <button type="button" data-mode="advanced" title="All properties and view options">Advanced</button>
+      </div>
+
+      <!-- Panel toggle (show/hide the floating panel) — kept, not generated -->
+      <button class="fdg-tool" id="fdg-panel-toggle" data-keep aria-pressed="false" title="Show/hide panel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <line x1="15" y1="4" x2="15" y2="20" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- ============================ CANVAS ============================= *
+         Drawing area. The SVG fills the whole area. The overlay panel
+         floats inside this area.                                           -->
+    <main class="fdg-canvas" id="fdg-canvas">
+      <!--
+        Drawing area. The empty <g id="fdg-scene"> is populated at runtime by
+        the SvgRenderer (ts/ui/svg-renderer.ts), which subscribes to the WASM
+        Scene's events; ts/ui/render/ draws one SVG node per scene object.
+      -->
+      <svg class="fdg-canvas__svg" id="fdg-svg"
+           viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet"
+           xmlns="http://www.w3.org/2000/svg" aria-label="Drawing area">
+        <!--
+          Groups stacked in render order:
+            #fdg-grid    reference grid (managed by CanvasGrid). Lives in its
+                         own group so the SvgRenderer's full repaint of
+                         #fdg-scene can't accidentally wipe it. Bottom of z.
+            #fdg-scene   committed scene objects (managed by SvgRenderer).
+            #fdg-handles interactive selection handles (HandleOverlay).
+            #fdg-ghost   in-progress previews from the active tool (e.g. the
+                         line that follows the cursor between the two clicks
+                         of the Edge tool). Each tool clears it when it
+                         commits or is deactivated.
+          All groups carry the SAME pan+zoom transform applied by
+          CanvasViewport, so they stay aligned together.
+        -->
+        <g id="fdg-grid"></g>
+        <g id="fdg-scene"></g>
+        <g id="fdg-handles"></g>
+        <g id="fdg-ghost"></g>
+      </svg>
+
+      <!-- =========================== SIDE PANEL ========================= *
+           Right panel: properties/customization + layer order. It floats as
+           an OVERLAY inside the canvas, so it never shrinks the drawing area.
+           Hidden/shown via data-panel-open on the shell.                   -->
+      <aside class="fdg-sidepanel" id="fdg-sidepanel" aria-label="View options, properties and layers panel">
+
+        <!-- Section 1: editor view options (grid + snap settings). Always
+             visible; the user can resize it down to a minimum if not needed. -->
+        <section class="fdg-panel-section" id="fdg-view-options-section">
+          <div class="fdg-panel-section__header" data-section-toggle>
+            <span>View</span>
+          </div>
+          <!-- Populated at runtime by ts/ui/view-options-panel.ts -->
+          <div class="fdg-panel-section__body" id="fdg-view-options"></div>
+        </section>
+
+        <!-- Splitter between View (above) and Properties (below). -->
+        <div class="fdg-splitter" id="fdg-splitter-view" role="separator"
+             aria-orientation="horizontal" aria-label="Resize view and properties"
+             tabindex="0"></div>
+
+        <!-- Section 2: properties of the selected object -->
+        <section class="fdg-panel-section" id="fdg-properties-section">
+          <div class="fdg-panel-section__header" data-section-toggle>
+            <span id="fdg-properties-title">Properties</span>
+          </div>
+          <!-- Populated at runtime by ts/ui/propertypanel.ts -->
+          <div class="fdg-panel-section__body" id="fdg-properties"></div>
+        </section>
+
+        <!-- Splitter between Properties (above) and Layers (below). Behavior
+             lives in ts/ui/sidepanel-layout.ts. -->
+        <div class="fdg-splitter" id="fdg-splitter" role="separator"
+             aria-orientation="horizontal" aria-label="Resize properties and layers"
+             tabindex="0"></div>
+
+        <!-- Section 3: layer order -->
+        <section class="fdg-panel-section" id="fdg-layers-section">
+          <div class="fdg-panel-section__header" data-section-toggle>
+            <span>Layers</span>
+          </div>
+          <div class="fdg-panel-section__body">
+            <!-- Populated at runtime by ts/ui/layers-panel.ts -->
+            <ul class="fdg-layer-list" id="fdg-layers" role="listbox" aria-label="Layer order"></ul>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <!-- =========================== STATUSBAR =========================== *
+         Mouse coordinates, selected object, active tool, zoom.             -->
+    <footer class="fdg-statusbar" id="fdg-statusbar" aria-label="Status bar">
+      <span class="fdg-status-field">
+        <span class="fdg-status-field__label">x,y:</span>
+        <span class="fdg-status-field__value" id="fdg-status-coords">0, 0</span>
+      </span>
+
+      <span class="fdg-statusbar__spacer"></span>
+
+      <span class="fdg-status-field" data-priority="low">
+        <span class="fdg-status-field__label">Tool:</span>
+        <span class="fdg-status-field__value" id="fdg-status-tool">Select</span>
+      </span>
+
+      <span class="fdg-status-field">
+        <span class="fdg-status-field__label">Zoom:</span>
+        <span class="fdg-status-field__value" id="fdg-status-zoom">100%</span>
+      </span>
+    </footer>
+
+  </div>
+
+  <!-- =========================== MENU DROPDOWNS ====================== *
+       Dropdown panels for each menubar group, injected between the markers
+       at codegen time. They live in the DOM (hidden by default) so the menu
+       is fully static; ts/ui/menubar.ts only shows/positions them on click. -->
+  <div class="fdg-menu-layer" id="fdg-menu-layer" aria-hidden="true">
+    <!-- FDG:DROPDOWNS:START -->
+    <!-- FDG:DROPDOWNS:END -->
+  </div>
+  <div id="fdg-mobile-blocker">
+    <div class="fdg-blocker-content">
+      <h2>⚠️ Screen too small</h2>
+      <p>This application requires a larger screen to function correctly.</p>
+      <p>Please use a desktop computer or resize your browser window.</p>
+    </div>
+  </div>
+
+  <!--
+    JS entry point. Compiled from ts/ with tsc as an ES module.
+    type="module" -> native browser import/export, no bundler.
+  -->
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

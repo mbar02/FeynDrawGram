@@ -1,0 +1,57 @@
+# =============================================================================
+# engine/Cargo.toml — The FeynDrawGram engine (Rust -> WASM)
+# -----------------------------------------------------------------------------
+# This crate is the SINGLE SOURCE OF TRUTH for the document model (node, edge,
+# text, path and their value types) and the domain logic (scene, selection,
+# undo/redo, edge geometry). The TypeScript UI derives its types from here via
+# tsify, so the model is defined exactly once.
+#
+# Build to WASM, from webapp/. Do not publish the output of a bare `wasm-pack`:
+# it contains local paths (see build/wasm.mjs).
+#   npm run build:wasm
+# Tests of the history (native, no browser needed):
+#   cargo test
+#
+# Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+# Authors: Martino Barbieri, Luigi de Gennaro
+# SPDX-License-Identifier: GPL-3.0-or-later
+# =============================================================================
+
+[package]
+name = "feyndrawgram-engine"
+version = "0.1.0"
+edition = "2021"
+description = "FeynDrawGram drawing engine (model + domain logic), compiled to WASM."
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+# cdylib: required to produce a WASM module. rlib: for the native unit tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pinned to minor versions so `cargo update` brings in patch fixes
+# automatically; bumping the minor is a deliberate decision (taken via this
+# file). See https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html
+wasm-bindgen = "0.2"
+# Lets Rust call back into JS through `js_sys::Function` (used by the Scene's
+# subscribe/notify event system).
+js-sys = "0.3"
+# serde (de)serialization for crossing the JS boundary as plain values.
+serde = { version = "1", features = ["derive"] }
+# Converts serde values <-> JsValue without an intermediate JSON string.
+serde-wasm-bindgen = "0.6"
+# Generates the TypeScript type for each annotated struct/enum, so the .d.ts is
+# derived from these Rust definitions (one source of truth). 0.5 is the most
+# recent major; if cargo cannot find it, downgrade to "0.4" — the API surface
+# we use (Tsify derive, into_wasm_abi / from_wasm_abi) is unchanged.
+tsify = { version = "0.5", default-features = false, features = ["js"] }
+
+[dependencies.console_error_panic_hook]
+# Routes Rust panics to console.error in the browser for readable stack traces.
+version = "0.1"
+
+[profile.release]
+# Smaller WASM binaries: optimize for size and let LTO strip dead code.
+opt-level = "s"
+lto = true

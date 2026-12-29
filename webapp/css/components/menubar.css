@@ -1,0 +1,176 @@
+/* =============================================================================
+ * components/menubar.css — Thin top bar
+ * -----------------------------------------------------------------------------
+ * Text menu entries: File, Edit, View, Theme, Help.
+ * Entries are generated at build time from ts/core/menus.ts; here we only style
+ * the produced nodes.
+ *
+ * Vertical alignment: the bar centers all children vertically (align-items:
+ * center) and the brand + items share the same line height, so the menu words
+ * line up with "FeynDrawGram".
+ *
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * ========================================================================== */
+
+.fdg-menubar {
+  display: flex;
+  align-items: center;            /* vertical centering of brand + items */
+  height: var(--fdg-menubar-h);
+  padding: 0 var(--fdg-space-2);
+  gap: var(--fdg-space-1);
+  font-size: var(--fdg-fs-sm);
+}
+
+/* Logo / app title on the left */
+.fdg-menubar__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  padding: 0 var(--fdg-space-2);
+  margin-right: var(--fdg-space-2);
+  font-weight: 600;
+  color: var(--fdg-color-text);
+  line-height: 1;                 /* same baseline as the items */
+  cursor: pointer;                /* clickable: opens Help ▸ About */
+  border-radius: var(--fdg-radius-sm);
+}
+
+.fdg-menubar__brand:hover {
+  background: var(--fdg-color-surface-2, rgba(127, 127, 127, 0.12));
+}
+
+.fdg-menubar__brand:focus-visible {
+  outline: 2px solid var(--fdg-color-accent);
+  outline-offset: -2px;
+}
+
+.fdg-menubar__brand img {
+  height: 16px;
+  width: auto;
+  display: block;
+}
+
+/* Container of the generated menu items */
+.fdg-menubar__items {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+}
+
+/* Single top-level entry (e.g. "File") */
+.fdg-menubar__item {
+  display: inline-flex;
+  align-items: center;            /* centers the label within the button */
+  height: 22px;                   /* fixed height keeps all items aligned */
+  padding: 0 var(--fdg-space-2);
+  border-radius: var(--fdg-radius-sm);
+  color: var(--fdg-color-text);
+  line-height: 1;
+  transition: background var(--fdg-transition);
+  white-space: nowrap;
+}
+
+.fdg-menubar__item:hover {
+  background: var(--fdg-color-hover);
+}
+
+.fdg-menubar__item[aria-expanded="true"] {
+  background: var(--fdg-color-active);
+}
+
+/* Layer that holds all static dropdowns; doesn't capture clicks itself. */
+.fdg-menu-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none; /* children re-enable it when open */
+}
+
+/* Dropdown (popover): present in the DOM, hidden until opened. */
+.fdg-menu-dropdown {
+  position: absolute;
+  min-width: 200px;
+  padding: var(--fdg-space-1);
+  background: var(--fdg-color-surface-2);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-md);
+  box-shadow: 0 8px 24px var(--fdg-color-shadow);
+  z-index: var(--fdg-z-popover);
+  display: none; /* hidden by default */
+}
+
+/* Open state: shown and interactive. Position is set inline by menubar.ts. */
+.fdg-menu-dropdown.is-open {
+  display: block;
+  pointer-events: auto;
+}
+
+.fdg-menu-dropdown__entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fdg-space-4);
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fdg-menu-dropdown__entry:hover {
+  background: var(--fdg-color-accent-soft);
+}
+
+/* Radio-style entries (e.g. theme) show a check mark when selected. */
+.fdg-menu-dropdown__entry[aria-checked="true"] .fdg-menu-dropdown__label::after {
+  content: "✓";
+  margin-left: var(--fdg-space-2);
+  color: var(--fdg-color-accent);
+}
+
+/* Label side of an entry: optional icon + text, aligned. */
+.fdg-menu-dropdown__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+}
+
+.fdg-menu-dropdown__icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  color: var(--fdg-color-text-muted);
+}
+
+.fdg-menu-dropdown__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Keyboard shortcut, right-aligned within the menu entry */
+.fdg-menu-dropdown__shortcut {
+  font-family: var(--fdg-font-mono);
+  font-size: var(--fdg-fs-xs);
+  color: var(--fdg-color-text-muted);
+}
+
+.fdg-menu-dropdown__separator {
+  height: 1px;
+  margin: var(--fdg-space-1) 0;
+  background: var(--fdg-color-border);
+}
+
+/* Non-interactive section title inside a dropdown (e.g. "Theme"). */
+.fdg-menu-dropdown__header {
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font-size: var(--fdg-fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fdg-color-text-muted);
+  cursor: default;
+  pointer-events: none; /* not clickable */
+  user-select: none;
+}

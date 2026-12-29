@@ -1,0 +1,1197 @@
+%% =============================================================================
+%% feyndrawgram.code.tex — shared core of the FeynDrawGram TeX renderer
+%% -----------------------------------------------------------------------------
+%% Renders a v2 FeynDrawGram diagram in the TeX world, the LaTeX/TeX analogue of
+%% the Typst package. It is built on PGF/TikZ + pgfmath and is the ONLY
+%% implementation, for every format. Do not load it directly, use the binding of
+%% your format:
+%%   - LaTeX     : feyndrawgram.sty (\usepackage{feyndrawgram})
+%%   - plain TeX : feyndrawgram.tex (\input feyndrawgram)
+%% A binding loads TikZ and defines the aliases that depend on the format:
+%%   \fdg@error{<message>}  reports an error;
+%%   \fdg@docsize           the current font size, in pt.
+%%
+%% The library reproduces the web-app render by doing the geometry itself (it
+%% mirrors webapp/engine/src/geometry.rs and webapp/ts/ui/render/ — keep
+%% the three in sync). The exported .tex file carries only the raw model (no
+%% baked curve samplings); this code samples curves at draw time.
+%%
+%% Coordinate model: scene units are points (web app: 1 unit = 1 pt). The
+%% picture uses x=y=1pt; every scene point (x,y) is emitted as (x,-y) — the SVG
+%% (y-down) → TeX (y-up) flip — and rotation angles are negated, exactly like
+%% the Typst port. `\fdgset{scale=<n>}` rescales the WHOLE content (geometry,
+%% stroke widths, dash lengths, pattern motifs) — v1 semantics; the only
+%% exception is text, which keeps its font size (only its anchor point moves).
+%%
+%% Version 2.0.0 (2026/12/23) — keep in step with \ProvidesPackage in
+%% feyndrawgram.sty. Documentation: feyndrawgram-doc.pdf.
+%%
+%% Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+%% Authors: Martino Barbieri, Luigi de Gennaro
+%% https://github.com/mbar02/FeynDrawGram
+%%
+%% This program is free software: you can redistribute it and/or modify it
+%% under the terms of the GNU General Public License as published by the Free
+%% Software Foundation, either version 3 of the License, or (at your option)
+%% any later version. It is distributed WITHOUT ANY WARRANTY; see the GNU
+%% General Public License for details: <https://www.gnu.org/licenses/>.
+%% =============================================================================
+
+%% Make @ a letter for our private \fdg@... control sequences, saving the caller's
+%% catcode so plain TeX (where @ is "other") is left untouched on exit.
+\edef\fdgAtCatcode{\the\catcode`\@}
+\catcode`\@=11\relax
+
+%% ---- Double-load guard ------------------------------------------------------
+\ifdefined\fdg@loaded
+  \catcode`\@=\fdgAtCatcode\relax
+  \expandafter\endinput\fi
+\def\fdg@loaded{v2}
+
+%% ---- Require a binding ------------------------------------------------------
+\ifdefined\fdg@docsize\else
+  \errmessage{feyndrawgram.code.tex is not meant to be loaded directly: use
+    \string\usepackage{feyndrawgram} (LaTeX) or \string\input\space
+    feyndrawgram (plain TeX)}%
+\fi
+
+%% ---- Small utilities --------------------------------------------------------
+\def\fdg@empty{}
+\def\fdg@stop{}                 % private delimiter token (expands to nothing)
+
+%% Keyword macros for \ifx string comparisons.
+\def\fdg@kw@none{none}
+\def\fdg@kw@color{color}
+\def\fdg@kw@pattern{pattern}
+\def\fdg@kw@bezier{bezier}
+\def\fdg@kw@straight{straight}
+\def\fdg@kw@springy{springy}
+\def\fdg@kw@double{double}
+\def\fdg@kw@false{false}
+\def\fdg@kw@plines{lines}
+\def\fdg@kw@pcross{crosshatch}
+\def\fdg@kw@pdots{dots}
+\def\fdg@kw@round{round}
+\def\fdg@kw@square{square}
+\def\fdg@kw@butt{butt}
+\def\fdg@kw@dashed{dashed}
+\def\fdg@kw@dotted{dotted}
+\def\fdg@kw@dashdot{dashDot}
+\def\fdg@kw@top{top}
+\def\fdg@kw@bottom{bottom}
+\def\fdg@kw@left{left}
+\def\fdg@kw@right{right}
+
+%% Scratch count registers for hex-color parsing.
+\newcount\fdg@cR \newcount\fdg@cG \newcount\fdg@cB \newcount\fdg@cA
+%% Integer registers for the cubic-Bezier arc-length LUT binary search.
+\newcount\fdg@blo \newcount\fdg@bhi \newcount\fdg@bmid
+
+%% ---- Hex → RGB color parsing ------------------------------------------------
+%% A hex digit's value, via \csname (avoids TeX's `"` hex prefix, whose catcode
+%% can be hijacked, e.g. by babel-german's active `"`). Both letter cases.
+\def\fdg@hexv#1{\csname fdg@hex@#1\endcsname}
+%% Build the digit→value table via \csname so the control-sequence NAME includes
+%% the digit. A plain `\def\fdg@hex@0{0}` would NOT define a cs named "fdg@hex@0":
+%% the name stops at the last letter (`0` is not a letter), defining `\fdg@hex@`
+%% with `0` as a delimiter instead — so `\csname fdg@hex@0\endcsname` would be
+%% undefined. (Letters A–F happened to work; digits 0–9 did not.)
+\def\fdg@defhex#1#2{\expandafter\def\csname fdg@hex@#1\endcsname{#2}}
+\fdg@defhex{0}{0}\fdg@defhex{1}{1}\fdg@defhex{2}{2}\fdg@defhex{3}{3}
+\fdg@defhex{4}{4}\fdg@defhex{5}{5}\fdg@defhex{6}{6}\fdg@defhex{7}{7}
+\fdg@defhex{8}{8}\fdg@defhex{9}{9}
+\fdg@defhex{A}{10}\fdg@defhex{B}{11}\fdg@defhex{C}{12}
+\fdg@defhex{D}{13}\fdg@defhex{E}{14}\fdg@defhex{F}{15}
+\fdg@defhex{a}{10}\fdg@defhex{b}{11}\fdg@defhex{c}{12}
+\fdg@defhex{d}{13}\fdg@defhex{e}{14}\fdg@defhex{f}{15}
+
+%% \fdg@parsecolor{<colorname>}{<RRGGBB|RRGGBBAA>}
+%% Defines the named TikZ color and sets \fdg@lastopacity (alpha = AA/255, or 1).
+\def\fdg@parsecolor#1#2{\def\fdg@cn{#1}\fdg@parsecolor@#2\fdg@stop}
+\def\fdg@parsecolor@#1#2#3#4#5#6#7\fdg@stop{%
+  \fdg@cR=\numexpr 16*\fdg@hexv{#1}+\fdg@hexv{#2}\relax
+  \fdg@cG=\numexpr 16*\fdg@hexv{#3}+\fdg@hexv{#4}\relax
+  \fdg@cB=\numexpr 16*\fdg@hexv{#5}+\fdg@hexv{#6}\relax
+  \expandafter\definecolor\expandafter{\fdg@cn}{RGB}%
+    {\the\fdg@cR,\the\fdg@cG,\the\fdg@cB}%
+  \def\fdg@lastopacity{1}%
+  \def\fdg@atmp{#7}%
+  \ifx\fdg@atmp\fdg@empty\else\fdg@alpha#7\relax\fi
+}
+\def\fdg@alpha#1#2\relax{%
+  \fdg@cA=\numexpr 16*\fdg@hexv{#1}+\fdg@hexv{#2}\relax
+  \pgfmathparse{\the\fdg@cA/255}\edef\fdg@lastopacity{\pgfmathresult}%
+}
+
+%% Split a "x,y" pair (no spaces) into \fdg@pairx / \fdg@pairy.
+\def\fdg@parsepair#1{\fdg@parsepair@#1\fdg@stop}
+\def\fdg@parsepair@#1,#2\fdg@stop{\def\fdg@pairx{#1}\def\fdg@pairy{#2}}
+
+%% ---- Global configuration ---------------------------------------------------
+%%   scale — rescales the whole content (geometry, stroke widths, dashes,
+%%           pattern motifs); text keeps its font size (v1 rule) — only its
+%%           anchor moves.
+\def\fdg@scale{1}
+\pgfkeys{/fdg/config/.cd,
+  scale/.store in=\fdg@scale,
+}
+\def\fdgset#1{\pgfkeys{/fdg/config/.cd,#1}}
+
+%% ============================================================================
+%% Composite value parsers (shape / stroke / fill)
+%% ============================================================================
+
+%% ---- Glyph shape ------------------------------------------------------------
+%% Each variant carries its own dimensions: ellipse uses rx/ry, the rest use
+%% width/height (mirrors values.rs GlyphShape).
+\def\fdg@shape@reset{%
+  \def\fdg@sh@kind{ellipse}%
+  \def\fdg@sh@rx{8}\def\fdg@sh@ry{8}%
+  \def\fdg@sh@w{8}\def\fdg@sh@h{8}%
+  \def\fdg@sh@dotr{1}% odot centre-dot radius (always circular)
+}
+\pgfkeys{/fdg/shape/.cd,
+  ellipse/.code={\def\fdg@sh@kind{ellipse}},  ellipse/.default={},
+  box/.code={\def\fdg@sh@kind{box}},          box/.default={},
+  otimes/.code={\def\fdg@sh@kind{otimes}},    otimes/.default={},
+  ocross/.code={\def\fdg@sh@kind{ocross}},    ocross/.default={},
+  odot/.code={\def\fdg@sh@kind{odot}},        odot/.default={},
+  cross/.code={\def\fdg@sh@kind{cross}},      cross/.default={},
+  boxcross/.code={\def\fdg@sh@kind{boxcross}},boxcross/.default={},
+  arrow/.code={\def\fdg@sh@kind{arrow}},      arrow/.default={},
+  rx/.store in=\fdg@sh@rx, ry/.store in=\fdg@sh@ry,
+  width/.store in=\fdg@sh@w, height/.store in=\fdg@sh@h,
+  dotRadius/.store in=\fdg@sh@dotr,
+}
+\def\fdg@parseshape#1{\fdg@shape@reset\pgfkeys{/fdg/shape/.cd,#1}}
+
+%% ---- Stroke -----------------------------------------------------------------
+%% Default = a solid 1 pt black line with round caps (DEFAULT_STROKE).
+\def\fdg@stroke@reset{%
+  \def\fdg@s@kind{line}%
+  \def\fdg@s@width{1}%
+  \def\fdg@s@style{solid}%
+  \def\fdg@s@len{5}%
+  \def\fdg@s@cap{round}%
+  \def\fdg@s@op{1}%
+  \definecolor{fdgStrokeColor}{RGB}{0,0,0}%
+}
+\pgfkeys{/fdg/stroke/.cd,
+  none/.code={\def\fdg@s@kind{none}}, none/.default={},
+  line/.code={\def\fdg@s@kind{line}}, line/.default={},
+  width/.store in=\fdg@s@width,
+  color/.code={\fdg@parsecolor{fdgStrokeColor}{#1}\let\fdg@s@op\fdg@lastopacity},
+  style/.store in=\fdg@s@style,
+  dashLength/.store in=\fdg@s@len,
+  cap/.store in=\fdg@s@cap,
+}
+\def\fdg@parsestroke#1{\fdg@stroke@reset\pgfkeys{/fdg/stroke/.cd,#1}}
+
+%% ---- Fill -------------------------------------------------------------------
+%% `fill={none}` | `fill={color=RRGGBB}` | `fill={pattern=<kind>, color=...,
+%%  background=..., size=, spacing=, angle=}`. The fill kind is inferred:
+%% `pattern=` wins; otherwise a `color=` promotes it to a solid color; else none.
+\def\fdg@fill@reset{%
+  \def\fdg@f@kind{none}%
+  \def\fdg@f@op{1}%
+  \definecolor{fdgFillColor}{RGB}{255,255,255}%
+  % pattern parameters (defaults mirror the editor)
+  \def\fdg@p@kind{lines}%
+  \def\fdg@p@bgop{1}%
+  \def\fdg@p@size{2}\def\fdg@p@spacing{10}\def\fdg@p@angle{0}%
+  \definecolor{fdgPatBg}{RGB}{255,255,255}%
+}
+\pgfkeys{/fdg/fill/.cd,
+  none/.code={\def\fdg@f@kind{none}}, none/.default={},
+  pattern/.code={\def\fdg@p@kind{#1}\def\fdg@f@kind{pattern}},
+  color/.code={%
+    \fdg@parsecolor{fdgFillColor}{#1}\let\fdg@f@op\fdg@lastopacity
+    \ifx\fdg@f@kind\fdg@kw@none\def\fdg@f@kind{color}\fi},
+  background/.code={\fdg@parsecolor{fdgPatBg}{#1}\let\fdg@p@bgop\fdg@lastopacity},
+  size/.store in=\fdg@p@size,
+  spacing/.store in=\fdg@p@spacing,
+  angle/.store in=\fdg@p@angle,
+}
+\def\fdg@parsefill#1{\fdg@fill@reset\pgfkeys{/fdg/fill/.cd,#1}}
+
+%% ============================================================================
+%% Build TikZ option lists from the parsed stroke/fill state
+%% ============================================================================
+
+%% \fdg@strokeopts <- the TikZ draw options (empty when stroke is "none").
+\def\fdg@buildstroke{%
+  \ifx\fdg@s@kind\fdg@kw@none
+    \let\fdg@strokeopts\fdg@empty
+  \else
+    % cap: round (default) | rect (square) | butt
+    \def\fdg@s@capname{round}%
+    \ifx\fdg@s@cap\fdg@kw@square\def\fdg@s@capname{rect}\fi
+    \ifx\fdg@s@cap\fdg@kw@butt\def\fdg@s@capname{butt}\fi
+    % Content rescale (v1 semantics): stroke width and dash lengths follow
+    % \fdgset{scale=...} like the geometry, so the figure scales as a whole.
+    \pgfmathsetmacro\fdg@s@wsc{\fdg@s@width*\fdg@scale}%
+    \pgfmathsetmacro\fdg@s@lensc{\fdg@s@len*\fdg@scale}%
+    \pgfmathsetmacro\fdg@s@dotsc{\fdg@scale}%  the 1pt dot of dotted/dashDot
+    % dash pattern (in pt; mirrors ui/render/style.ts / the Typst port)
+    \let\fdg@s@dash\fdg@empty
+    \ifx\fdg@s@style\fdg@kw@dashed
+      \edef\fdg@s@dash{,dash pattern=on \fdg@s@lensc pt off \fdg@s@lensc pt}\fi
+    \ifx\fdg@s@style\fdg@kw@dotted
+      \edef\fdg@s@dash{,dash pattern=on \fdg@s@dotsc pt off \fdg@s@lensc pt}\fi
+    \ifx\fdg@s@style\fdg@kw@dashdot
+      \pgfmathsetmacro\fdg@s@half{\fdg@s@lensc/2}%
+      \edef\fdg@s@dash{,dash pattern=on \fdg@s@lensc pt off \fdg@s@half pt
+        on \fdg@s@dotsc pt off \fdg@s@half pt}\fi
+    \edef\fdg@strokeopts{draw=fdgStrokeColor,draw opacity=\fdg@s@op,%
+      line width=\fdg@s@wsc pt,line cap=\fdg@s@capname\fdg@s@dash}%
+  \fi
+}
+
+%% \fdg@fillopts <- the TikZ fill options of a solid color (empty for "none" and
+%% for a pattern, which \fdg@drawpattern draws: see below).
+\def\fdg@buildfill{%
+  \let\fdg@fillopts\fdg@empty
+  \ifx\fdg@f@kind\fdg@kw@color
+    \edef\fdg@fillopts{fill=fdgFillColor,fill opacity=\fdg@f@op}%
+  \fi
+}
+
+%% ---- Pattern fills via \clip (exact at any angle, all four kinds) ----------
+%% \fdg@drawpattern{<clip-path tokens>}{<half-extent>}: clip to the shape, paint
+%% the background, then draw the rotated motif (clipped). The motif is rotated by
+%% (\fdg@patcancel − angle): \fdg@patcancel cancels the owner's own rotation (a
+%% node's `direction`, a marker's angle) so the pattern stays world-oriented, like
+%% `ownerRotationDeg` in ui/render/style.ts. Paths set it to 0.
+%%
+%% The lattice mirrors `patternTile` (ui/render/style.ts) EXACTLY, phase included:
+%% it is anchored at the LOCAL ORIGIN (a path: the scene origin; a node/marker:
+%% its centre — the SVG `userSpaceOnUse` of the element) and drawn in the
+%% rotated frame (u, w) with w pointing DOWN like the SVG (v = −w here). Per
+%% period: lines = band w∈[0,size); crosshatch = that + band u∈[0,size); dots =
+%% disc of diameter size at the cell centre; checkerboard = squares of side size
+%% centred in cells of side max(size,spacing), on the diagonal of a 2-cell tile.
+%% Sizes are clamped like the SVG (size ≥ 0.5, spacing ≥ 0, period ≥ 0.5).
+%% The region to cover is the disc of radius \fdg@pext around the region centre,
+%% expressed in the rotated frame as (\fdg@pcu, \fdg@pcw).
+\def\fdg@patcancel{0}
+%% Index range #2..#3 (macros) covering [#1 − ext, #1 + ext] with period #4.
+\def\fdg@patrange#1#2#3#4{%
+  \pgfmathtruncatemacro#2{floor(((#1)-\fdg@pext)/(#4))-1}%
+  \pgfmathtruncatemacro#3{ceil(((#1)+\fdg@pext)/(#4))}%
+}
+\def\fdg@patfg{\fill[fdgFillColor,fill opacity=\fdg@f@op]}
+\def\fdg@patlines{%
+  \fdg@patrange{\fdg@pcw}\fdg@pa\fdg@pb{\fdg@pper}%
+  \foreach \fdg@pi in {\fdg@pa,...,\fdg@pb}{%
+    \fdg@patfg ({\fdg@pcu-\fdg@pext},{0-(\fdg@pi)*\fdg@pper})
+      rectangle ({\fdg@pcu+\fdg@pext},{0-(\fdg@pi)*\fdg@pper-\fdg@psz});%
+  }%
+}
+\def\fdg@patlinesV{%
+  \fdg@patrange{\fdg@pcu}\fdg@pa\fdg@pb{\fdg@pper}%
+  \foreach \fdg@pi in {\fdg@pa,...,\fdg@pb}{%
+    \fdg@patfg ({(\fdg@pi)*\fdg@pper},{0-\fdg@pcw-\fdg@pext})
+      rectangle ({(\fdg@pi)*\fdg@pper+\fdg@psz},{0-\fdg@pcw+\fdg@pext});%
+  }%
+}
+\def\fdg@patdots{%
+  \fdg@patrange{\fdg@pcu}\fdg@pa\fdg@pb{\fdg@pper}%
+  \fdg@patrange{\fdg@pcw}\fdg@pc\fdg@pd{\fdg@pper}%
+  \pgfmathsetmacro\fdg@phalf{\fdg@psz/2}%
+  \foreach \fdg@pi in {\fdg@pa,...,\fdg@pb}{%
+    \foreach \fdg@pj in {\fdg@pc,...,\fdg@pd}{%
+      \fdg@patfg ({(\fdg@pi+0.5)*\fdg@pper},{0-(\fdg@pj+0.5)*\fdg@pper})
+        circle [radius=\fdg@phalf];%
+    }%
+  }%
+}
+\def\fdg@patcheck{%
+  \pgfmathsetmacro\fdg@pcell{max(\fdg@psz,\fdg@psp)}%
+  \pgfmathsetmacro\fdg@ptile{2*\fdg@pcell}%
+  \pgfmathsetmacro\fdg@poff{(\fdg@pcell-\fdg@psz)/2}%
+  \fdg@patrange{\fdg@pcu}\fdg@pa\fdg@pb{\fdg@ptile}%
+  \fdg@patrange{\fdg@pcw}\fdg@pc\fdg@pd{\fdg@ptile}%
+  \foreach \fdg@pi in {\fdg@pa,...,\fdg@pb}{%
+    \foreach \fdg@pj in {\fdg@pc,...,\fdg@pd}{%
+      \pgfmathsetmacro\fdg@pu{(\fdg@pi)*\fdg@ptile+\fdg@poff}%
+      \pgfmathsetmacro\fdg@pw{(\fdg@pj)*\fdg@ptile+\fdg@poff}%
+      \fdg@patfg ({\fdg@pu},{0-\fdg@pw}) rectangle ({\fdg@pu+\fdg@psz},{0-\fdg@pw-\fdg@psz});%
+      \fdg@patfg ({\fdg@pu+\fdg@pcell},{0-\fdg@pw-\fdg@pcell})
+        rectangle ({\fdg@pu+\fdg@pcell+\fdg@psz},{0-\fdg@pw-\fdg@pcell-\fdg@psz});%
+    }%
+  }%
+}
+\def\fdg@patmotif{%
+  \pgfmathsetmacro\fdg@psz{max(0.5,\fdg@p@size)}%
+  \pgfmathsetmacro\fdg@psp{max(0,\fdg@p@spacing)}%
+  \pgfmathsetmacro\fdg@pper{max(0.5,\fdg@psz+\fdg@psp)}%
+  \ifx\fdg@p@kind\fdg@kw@plines
+    \fdg@patlines
+  \else\ifx\fdg@p@kind\fdg@kw@pcross
+    \fdg@patlines \fdg@patlinesV
+  \else\ifx\fdg@p@kind\fdg@kw@pdots
+    \fdg@patdots
+  \else
+    \fdg@patcheck
+  \fi\fi\fi
+}
+%% Clip to #1, paint the background over the [#2±ext, #3±ext] box (#2,#3 = the
+%% region centre, in the current TeX frame), then the rotated lattice anchored
+%% at the local origin. \fdg@drawpattern is the node/marker case (region
+%% centred on the origin, half-extent #2).
+\def\fdg@drawpatternat#1#2#3#4{%
+  \pgfmathsetmacro\fdg@pext{(#4)*1.6+\fdg@p@size+\fdg@p@spacing}%
+  \pgfmathsetmacro\fdg@prot{\fdg@patcancel-\fdg@p@angle}%
+  % region centre in the rotated frame: (u, v) = R(−rot)·(x, y); w = −v
+  \pgfmathsetmacro\fdg@pcu{(#2)*cos(\fdg@prot)+(#3)*sin(\fdg@prot)}%
+  \pgfmathsetmacro\fdg@pcw{(#2)*sin(\fdg@prot)-(#3)*cos(\fdg@prot)}%
+  \scope
+    \clip #1;%
+    \fill[fdgPatBg,fill opacity=\fdg@p@bgop]
+      ({(#2)-\fdg@pext},{(#3)-\fdg@pext}) rectangle ({(#2)+\fdg@pext},{(#3)+\fdg@pext});%
+    \scope[rotate={\fdg@prot}]%
+      \fdg@patmotif
+    \endscope
+  \endscope
+}
+\def\fdg@drawpattern#1#2{\fdg@drawpatternat{#1}{0}{0}{#2}}
+
+%% ============================================================================
+%% Glyph silhouettes (mirror ui/render/glyph.ts / Typst _draw-glyph)
+%% Drawn centered at the local origin; shapes are y-symmetric so local y is not
+%% flipped. They use \fdg@strokeopts / \fdg@fillopts built above.
+%% ============================================================================
+%% Emit `\path[<options>]` with the option macros EXPANDED into the bracket.
+%% pgfkeys splits an option list on its commas only when they are real tokens in
+%% the bracket — commas hidden inside a single macro make the whole expansion be
+%% taken as ONE key. \fdg@SF = stroke+fill, \fdg@S = stroke only; each is
+%% immediately followed by the path's shape spec at the call site.
+\def\fdg@usepath{\expandafter\path\expandafter[\fdg@curopts]}
+\def\fdg@SF{\edef\fdg@curopts{\fdg@strokeopts,\fdg@fillopts}\fdg@usepath}
+\def\fdg@S{\let\fdg@curopts\fdg@strokeopts\fdg@usepath}
+
+%% \fdg@outline{<path>}{<half-extent>}: a closed outline centered at the origin,
+%% filled with a color or a pattern and stroked. Every glyph with an interior
+%% draws it through here, so all of them take every fill.
+\def\fdg@outline#1#2{%
+  \ifx\fdg@f@kind\fdg@kw@pattern
+    \fdg@drawpattern{#1}{#2}%
+    \fdg@S #1;%
+  \else
+    \fdg@SF #1;%
+  \fi
+}
+%% Half sides \fdg@hx/hy of the width x height box, and the larger \fdg@he.
+\def\fdg@halfsides{%
+  \pgfmathsetmacro\fdg@hx{\fdg@sh@w/2}\pgfmathsetmacro\fdg@hy{\fdg@sh@h/2}%
+  \pgfmathsetmacro\fdg@he{max(\fdg@hx,\fdg@hy)}%
+}
+%% The outlines shared by several glyphs, inscribed in that box.
+\def\fdg@roundoutline{%
+  \fdg@outline{(0,0) circle [x radius=\fdg@hx, y radius=\fdg@hy]}{\fdg@he}}
+\def\fdg@boxoutline{%
+  \fdg@outline{(-\fdg@hx,-\fdg@hy) rectangle (\fdg@hx,\fdg@hy)}{\fdg@he}}
+
+\def\fdg@glyph@ellipse{%
+  \pgfmathsetmacro\fdg@he{max(\fdg@sh@rx,\fdg@sh@ry)}%
+  \fdg@outline{(0,0) circle [x radius=\fdg@sh@rx, y radius=\fdg@sh@ry]}{\fdg@he}%
+}
+\def\fdg@glyph@box{\fdg@halfsides \fdg@boxoutline}
+\def\fdg@glyph@cross{%
+  \fdg@halfsides
+  \fdg@S (-\fdg@hx,0) -- (\fdg@hx,0);%
+  \fdg@S (0,-\fdg@hy) -- (0,\fdg@hy);%
+}
+\def\fdg@glyph@otimes{%
+  \fdg@halfsides
+  \fdg@roundoutline
+  \pgfmathsetmacro\fdg@sx{\fdg@hx*0.7}\pgfmathsetmacro\fdg@sy{\fdg@hy*0.7}%
+  \fdg@S (-\fdg@sx,-\fdg@sy) -- (\fdg@sx,\fdg@sy);%
+  \fdg@S (-\fdg@sx,\fdg@sy) -- (\fdg@sx,-\fdg@sy);%
+}
+\def\fdg@glyph@ocross{%
+  \fdg@halfsides
+  \fdg@roundoutline
+  \fdg@S (-\fdg@hx,0) -- (\fdg@hx,0);%
+  \fdg@S (0,-\fdg@hy) -- (0,\fdg@hy);%
+}
+\def\fdg@glyph@odot{%
+  \fdg@halfsides
+  \fdg@roundoutline
+  % Centre dot: a CIRCLE of the user's dotRadius, filled with the stroke color
+  % so it reads as a clear odot dot.
+  \ifx\fdg@s@kind\fdg@kw@none\else
+    \pgfmathsetmacro\fdg@dr{\fdg@sh@dotr}%
+    \path[fill=fdgStrokeColor,fill opacity=\fdg@s@op]
+      (0,0) circle [radius=\fdg@dr];%
+  \fi
+}
+\def\fdg@glyph@boxcross{%
+  \fdg@halfsides
+  \fdg@boxoutline
+  \fdg@S (-\fdg@hx,-\fdg@hy) -- (\fdg@hx,\fdg@hy);%
+  \fdg@S (-\fdg@hx,\fdg@hy) -- (\fdg@hx,-\fdg@hy);%
+}
+\def\fdg@glyph@arrow{%
+  \fdg@halfsides
+  \pgfmathsetmacro\fdg@bx{-\fdg@hx*0.75}\pgfmathsetmacro\fdg@by{\fdg@hy/2}%
+  \fdg@outline{(-\fdg@hx,\fdg@hy) -- (\fdg@hx,0) -- (-\fdg@hx,-\fdg@hy)
+    .. controls (\fdg@bx,-\fdg@by) and (\fdg@bx,\fdg@by) .. (-\fdg@hx,\fdg@hy)
+    -- cycle}{\fdg@he}%
+}
+
+%% ============================================================================
+%% Per-object commands (v2 implementations)
+%% ============================================================================
+
+%% A node: translate to its center, rotate by `direction` (negated for the
+%% y-flip), draw the glyph.
+\long\def\fdg@vII@node#1{%
+  \def\fdg@n@cx{0}\def\fdg@n@cy{0}\def\fdg@n@dir{0}%
+  \fdg@shape@reset \fdg@stroke@reset \fdg@fill@reset
+  \pgfkeys{/fdg/node/.cd,#1}%
+  \fdg@buildstroke \fdg@buildfill
+  \let\fdg@patcancel\fdg@n@dir  % keep a pattern fill world-oriented
+  \scope[shift={(\fdg@n@cx,-\fdg@n@cy)},rotate={-\fdg@n@dir}]%
+    \csname fdg@glyph@\fdg@sh@kind\endcsname
+  \endscope
+}
+\pgfkeys{/fdg/node/.cd,
+  center/.code={\fdg@parsepair{#1}\let\fdg@n@cx\fdg@pairx\let\fdg@n@cy\fdg@pairy},
+  shape/.code={\fdg@parseshape{#1}},
+  stroke/.code={\fdg@parsestroke{#1}},
+  fill/.code={\fdg@parsefill{#1}},
+  direction/.store in=\fdg@n@dir,
+}
+
+%% A text label, anchored per alignX/alignY (SVG y-down "top" → node "north").
+%% content={...} is TeX typeset by the document, in its font. fontSize= (pt) and
+%% color= are what the web app adds for a MathJax label; without them
+%% (source-code label) size and color are the document's too (owner rule).
+\long\def\fdg@vII@text#1{%
+  \def\fdg@t@px{0}\def\fdg@t@py{0}%
+  \def\fdg@t@ax{center}\def\fdg@t@ay{center}%
+  \def\fdg@t@content{}\def\fdg@t@size{}\def\fdg@t@op{}%
+  \pgfkeys{/fdg/text/.cd,#1}%
+  \fdg@textanchor
+  % NOT rescaled by \fdgset{scale} (v1 rule) — only its anchor point moves
+  % with the figure.
+  \fdg@textopts
+  \expandafter\node\expandafter[\fdg@t@opts]
+    at (\fdg@t@px,-\fdg@t@py) {\fdg@t@content};%
+}
+\pgfkeys{/fdg/text/.cd,
+  position/.code={\fdg@parsepair{#1}\let\fdg@t@px\fdg@pairx\let\fdg@t@py\fdg@pairy},
+  align/.code={\fdg@parsepair{#1}\let\fdg@t@ax\fdg@pairx\let\fdg@t@ay\fdg@pairy},
+  content/.store in=\fdg@t@content,
+  fontSize/.store in=\fdg@t@size,
+  color/.code={\fdg@parsecolor{fdgTextColor}{#1}\let\fdg@t@op\fdg@lastopacity},
+}
+%% \fdg@t@opts <- node options of a typeset label. fontSize= scales the document
+%% font instead of selecting that size: \fontsize would need a scalable font, and
+%% the default Computer Modern would silently replace 20pt with 20.74pt.
+\def\fdg@textopts{%
+  \edef\fdg@t@opts{anchor=\fdg@t@anchor, inner sep=0pt, outer sep=0pt}%
+  \ifx\fdg@t@size\fdg@empty\else
+    \pgfmathsetmacro\fdg@t@scale{\fdg@t@size/\fdg@docsize}%
+    \edef\fdg@t@opts{\fdg@t@opts, scale=\fdg@t@scale}\fi
+  \ifx\fdg@t@op\fdg@empty\else
+    \edef\fdg@t@opts{\fdg@t@opts, text=fdgTextColor, text opacity=\fdg@t@op}\fi
+}
+%% alignX/alignY → a TikZ anchor name (space-separated, e.g. "north west").
+\def\fdg@textanchor{%
+  \def\fdg@av{}\def\fdg@ah{}%
+  \ifx\fdg@t@ay\fdg@kw@top\def\fdg@av{north}\fi
+  \ifx\fdg@t@ay\fdg@kw@bottom\def\fdg@av{south}\fi
+  \ifx\fdg@t@ax\fdg@kw@left\def\fdg@ah{west}\fi
+  \ifx\fdg@t@ax\fdg@kw@right\def\fdg@ah{east}\fi
+  \ifx\fdg@av\fdg@empty
+    \ifx\fdg@ah\fdg@empty\def\fdg@t@anchor{center}\else\let\fdg@t@anchor\fdg@ah\fi
+  \else
+    \ifx\fdg@ah\fdg@empty\let\fdg@t@anchor\fdg@av
+    \else\edef\fdg@t@anchor{\fdg@av\space\fdg@ah}\fi
+  \fi
+}
+
+%% ---- Edge value sub-parsers ------------------------------------------------
+%% Curvature: arc (sagitta) | bezier (two endpoint tangents).
+\def\fdg@curv@reset{%
+  \def\fdg@c@kind{arc}\def\fdg@c@sagitta{0}%
+  \def\fdg@c@sa{0}\def\fdg@c@sl{0}\def\fdg@c@ea{0}\def\fdg@c@el{0}%
+}
+\pgfkeys{/fdg/curv/.cd,
+  arc/.code={\def\fdg@c@kind{arc}}, arc/.default={},
+  bezier/.code={\def\fdg@c@kind{bezier}}, bezier/.default={},
+  sagitta/.store in=\fdg@c@sagitta,
+  startTangent/.code={\fdg@parsepair{#1}\let\fdg@c@sa\fdg@pairx\let\fdg@c@sl\fdg@pairy},
+  endTangent/.code={\fdg@parsepair{#1}\let\fdg@c@ea\fdg@pairx\let\fdg@c@el\fdg@pairy},
+}
+\def\fdg@parsecurv#1{\fdg@curv@reset\pgfkeys{/fdg/curv/.cd,#1}}
+
+%% Line type: straight | wavy | springy (the modulation is applied by the
+%% sampler on top of the baseline curve).
+\def\fdg@linetype@reset{%
+  \def\fdg@lt@kind{straight}%
+  \def\fdg@lt@amp{8}\def\fdg@lt@ampx{10}\def\fdg@lt@ampy{10}%
+  \def\fdg@lt@ps{180}\def\fdg@lt@pe{0}\def\fdg@lt@wl{20}%
+}
+\pgfkeys{/fdg/linetype/.cd,
+  straight/.code={\def\fdg@lt@kind{straight}}, straight/.default={},
+  wavy/.code={\def\fdg@lt@kind{wavy}}, wavy/.default={},
+  springy/.code={\def\fdg@lt@kind{springy}}, springy/.default={},
+  amplitude/.store in=\fdg@lt@amp,
+  amplitudeX/.store in=\fdg@lt@ampx,
+  amplitudeY/.store in=\fdg@lt@ampy,
+  phaseStart/.store in=\fdg@lt@ps,
+  phaseEnd/.store in=\fdg@lt@pe,
+  wavelength/.store in=\fdg@lt@wl,
+}
+\def\fdg@parselinetype#1{\fdg@linetype@reset\pgfkeys{/fdg/linetype/.cd,#1}}
+
+%% Multiplicity: single | double (two strands offset by ±spacing/2).
+\def\fdg@mult@reset{\def\fdg@m@kind{single}\def\fdg@m@spacing{3}}
+\pgfkeys{/fdg/mult/.cd,
+  single/.code={\def\fdg@m@kind{single}}, single/.default={},
+  double/.code={\def\fdg@m@kind{double}}, double/.default={},
+  spacing/.store in=\fdg@m@spacing,
+}
+\def\fdg@parsemult#1{\fdg@mult@reset\pgfkeys{/fdg/mult/.cd,#1}}
+
+\pgfkeys{/fdg/edge/.cd,
+  start/.code={\fdg@parsepair{#1}\let\fdg@e@sx\fdg@pairx\let\fdg@e@sy\fdg@pairy},
+  end/.code={\fdg@parsepair{#1}\let\fdg@e@ex\fdg@pairx\let\fdg@e@ey\fdg@pairy},
+  curvature/.code={\fdg@parsecurv{#1}},
+  angle/.store in=\fdg@e@angle,
+  stroke/.code={\fdg@parsestroke{#1}},
+  lineType/.code={\fdg@parselinetype{#1}},
+  multiplicity/.code={\fdg@parsemult{#1}},
+  markers/.store in=\fdg@e@markers,
+}
+
+%% ============================================================================
+%% Edge geometry: one frame per point of the centre line
+%% ============================================================================
+%% \fdg@curvesetup turns the parsed edge into a curve that every consumer
+%% (strands, markers, path members) reads the same way:
+%%   \fdg@frameat{u}  the point \fdg@bx/by at the fraction u in [0,1] of the
+%%                    arc length, with unit tangent \fdg@mtx/ty and unit normal
+%%                    \fdg@mnx/ny (scene coordinates, y down);
+%%   \fdg@atot        the arc length;
+%%   \fdg@minN        how many samples the undecorated curve needs;
+%% plus the line-type modulation (see \fdg@modsetup). It is reached through
+%% \fdg@needcurve, which runs it at most once per edge: building the Bezier
+%% table is slow, and most edges are drawn without any of this.
+%%
+%% pgfmath is fixed point: numbers stop at 16383 and at 5 decimals. Hence the
+%% two rules below: never square a length (\fdg@hypot), and divide by \fdgK the
+%% quantities that can exceed the coordinates (Bezier derivatives, diameters).
+\def\fdgK{64}
+
+%% #1 <- sqrt(#2^2 + #3^2), overflowing only if the result itself does.
+\def\fdg@hypot#1#2#3{%
+  \pgfmathsetmacro\fdg@hya{max(abs(#2),abs(#3))}%
+  \pgfmathsetmacro\fdg@hyb{min(abs(#2),abs(#3))}%
+  \ifdim\fdg@hya pt>0pt
+    \pgfmathsetmacro#1{\fdg@hya*sqrt(1+(\fdg@hyb/\fdg@hya)^2)}%
+  \else
+    \def#1{0}%
+  \fi
+}
+
+%% Coincident endpoints (within 0.1 pt) make a loop: \fdg@ifloop{yes}{no}.
+\def\fdg@ifloop{%
+  \pgfmathparse{(abs(\fdg@e@ex-\fdg@e@sx)<0.1 && abs(\fdg@e@ey-\fdg@e@sy)<0.1)?1:0}%
+  \ifdim\pgfmathresult pt>0.5pt
+    \expandafter\pgfutil@firstoftwo
+  \else
+    \expandafter\pgfutil@secondoftwo
+  \fi
+}
+
+\def\fdg@curvesetup{%
+  \fdg@ifloop{\fdg@loopgeom}{%
+    \ifx\fdg@c@kind\fdg@kw@bezier
+      \fdg@bezgeom
+    \else
+      \fdg@chordgeom
+      \pgfmathparse{(abs(\fdg@c@sagitta)<0.0001)?1:0}%
+      \ifdim\pgfmathresult pt>0.5pt \fdg@straightgeom \else \fdg@arcgeom \fi
+    \fi
+  }%
+  \fdg@modsetup
+  \let\fdg@needcurve\relax
+}
+
+%% ---- Straight segment -------------------------------------------------------
+%% Chord length \fdg@chord and unit vector \fdg@cux/cuy.
+\def\fdg@chordgeom{%
+  \pgfmathsetmacro\fdg@cdx{\fdg@e@ex-\fdg@e@sx}%
+  \pgfmathsetmacro\fdg@cdy{\fdg@e@ey-\fdg@e@sy}%
+  \fdg@hypot\fdg@chord\fdg@cdx\fdg@cdy
+  \pgfmathsetmacro\fdg@cux{\fdg@cdx/\fdg@chord}%
+  \pgfmathsetmacro\fdg@cuy{\fdg@cdy/\fdg@chord}%
+}
+\def\fdg@straightgeom{%
+  \let\fdg@frameat\fdg@straightframe
+  \let\fdg@atot\fdg@chord
+  \def\fdg@minN{10}%
+}
+\def\fdg@straightframe#1{%
+  \pgfmathsetmacro\fdg@bx{\fdg@e@sx+(#1)*\fdg@cdx}%
+  \pgfmathsetmacro\fdg@by{\fdg@e@sy+(#1)*\fdg@cdy}%
+  \let\fdg@mtx\fdg@cux \let\fdg@mty\fdg@cuy
+  \fdg@setnormal
+}
+%% Normal = tangent rotated by +90 degrees.
+\def\fdg@setnormal{\pgfmathsetmacro\fdg@mnx{-\fdg@mty}\let\fdg@mny\fdg@mtx}
+
+%% ---- Circular arc and loop --------------------------------------------------
+%% Seen from the start point, never from the centre: a flat arc has its centre
+%% (and radius) far beyond what pgfmath can hold. With A the signed span, the
+%% point at the fraction u is at the distance 2R sin(|A|u/2) from the start, in
+%% the direction of the chord rotated by A(u-1)/2; the tangent there is the
+%% chord direction rotated by A(u-1/2).
+%%   \fdg@asp  signed span, in degrees, in the closed form of geometry.rs:
+%%             A = -sign(s) * 4 * atan(|s| / (L/2));
+%%   \fdg@asubchord{u}  the distance from the start, as a pgfmath expression.
+\def\fdg@arcgeom{%
+  \let\fdg@frameat\fdg@circleframe
+  \pgfmathsetmacro\fdg@asag{abs(\fdg@c@sagitta)}%
+  \pgfmathsetmacro\fdg@ahalf{\fdg@chord/2}%
+  \pgfmathsetmacro\fdg@aabs{4*atan2(\fdg@asag,\fdg@ahalf)}%
+  \pgfmathsetmacro\fdg@asp{(\fdg@c@sagitta>0)?-\fdg@aabs:\fdg@aabs}%
+  \pgfmathtruncatemacro\fdg@minN{max(16,ceil(\fdg@aabs/6))}%
+  \ifdim\fdg@aabs pt<60pt
+    % Flat arc: its diameter has too few digits, or none. With x = |A|/2 (rad),
+    % 2R = chord/sin(x), and x/sin(x) and sin(ux)/sin(x) are expanded in x^2.
+    \pgfmathsetmacro\fdg@axx{(\fdg@aabs*pi/360)^2}%
+    \pgfmathsetmacro\fdg@atot{\fdg@chord*(1+\fdg@axx*(1/6+\fdg@axx*7/360))}%
+    \def\fdg@asubchord##1{\fdg@chord*(##1)*%
+      (1+(1-(##1)^2)*\fdg@axx*(1/6+(7-3*(##1)^2)*\fdg@axx/360))}%
+  \else
+    \pgfmathsetmacro\fdg@adiam{\fdg@asag/\fdgK+\fdg@ahalf/\fdgK*(\fdg@ahalf/\fdg@asag)}%
+    \fdg@circlelength
+  \fi
+}
+%% A loop is a full turn of radius |sagitta| whose centre is at
+%% start + |s|*(sin angle, -cos angle): its "chord" points along `angle`.
+\def\fdg@loopgeom{%
+  \let\fdg@frameat\fdg@circleframe
+  \pgfmathsetmacro\fdg@cux{cos(\fdg@e@angle)}%
+  \pgfmathsetmacro\fdg@cuy{sin(\fdg@e@angle)}%
+  \def\fdg@asp{360}\def\fdg@aabs{360}\def\fdg@minN{60}%
+  \pgfmathsetmacro\fdg@adiam{2*abs(\fdg@c@sagitta)/\fdgK}%
+  \fdg@circlelength
+}
+%% Arc length and sub-chord from the span and the diameter / \fdgK.
+\def\fdg@circlelength{%
+  \pgfmathsetmacro\fdg@atot{\fdg@adiam*(\fdg@aabs*pi/360)*\fdgK}%
+  \def\fdg@asubchord##1{\fdg@adiam*sin(\fdg@aabs/2*(##1))*\fdgK}%
+}
+\def\fdg@circleframe#1{%
+  \pgfmathsetmacro\fdg@cdist{\fdg@asubchord{#1}}%
+  \pgfmathsetmacro\fdg@crot{\fdg@asp*((#1)-1)/2}%
+  \pgfmathsetmacro\fdg@bx{\fdg@e@sx+\fdg@cdist*(\fdg@cux*cos(\fdg@crot)-\fdg@cuy*sin(\fdg@crot))}%
+  \pgfmathsetmacro\fdg@by{\fdg@e@sy+\fdg@cdist*(\fdg@cux*sin(\fdg@crot)+\fdg@cuy*cos(\fdg@crot))}%
+  \pgfmathsetmacro\fdg@crot{\fdg@asp*((#1)-0.5)}%
+  \pgfmathsetmacro\fdg@mtx{\fdg@cux*cos(\fdg@crot)-\fdg@cuy*sin(\fdg@crot)}%
+  \pgfmathsetmacro\fdg@mty{\fdg@cux*sin(\fdg@crot)+\fdg@cuy*cos(\fdg@crot)}%
+  \fdg@setnormal
+}
+
+%% ---- Cubic-Bezier arc-length LUT (mirror geometry.rs) ----------------------
+%% Everything is computed in SCALED space (control points / \fdgK): the
+%% derivative can reach several times the control-point distances. Scaled control
+%% points \fdg@bp@bx..dy = (P1..P3 - P0) / K: relative to the start point, so the
+%% digits lost do not depend on where the edge lies in the scene.
+\def\fdg@bezgeom{%
+  \fdg@bezbuildlut
+  \let\fdg@frameat\fdg@bezframe
+  \def\fdg@minN{24}%
+}
+\def\fdg@bezsetup{%
+  \pgfmathsetmacro\fdg@bp@bx{\fdg@c@sl*cos(\fdg@c@sa)/\fdgK}%
+  \pgfmathsetmacro\fdg@bp@by{\fdg@c@sl*sin(\fdg@c@sa)/\fdgK}%
+  \pgfmathsetmacro\fdg@bp@dx{(\fdg@e@ex-\fdg@e@sx)/\fdgK}%
+  \pgfmathsetmacro\fdg@bp@dy{(\fdg@e@ey-\fdg@e@sy)/\fdgK}%
+  \pgfmathsetmacro\fdg@bp@cx{\fdg@bp@dx+\fdg@c@el*cos(\fdg@c@ea)/\fdgK}%
+  \pgfmathsetmacro\fdg@bp@cy{\fdg@bp@dy+\fdg@c@el*sin(\fdg@c@ea)/\fdgK}%
+}
+\def\fdg@bezptat#1{%
+  \pgfmathsetmacro\fdg@bu{1-(#1)}%
+  \pgfmathsetmacro\fdg@bpx{3*(\fdg@bu)^2*(#1)*\fdg@bp@bx%
+    +3*\fdg@bu*(#1)^2*\fdg@bp@cx+(#1)^3*\fdg@bp@dx}%
+  \pgfmathsetmacro\fdg@bpy{3*(\fdg@bu)^2*(#1)*\fdg@bp@by%
+    +3*\fdg@bu*(#1)^2*\fdg@bp@cy+(#1)^3*\fdg@bp@dy}%
+}
+\def\fdg@bezdvat#1{%
+  \pgfmathsetmacro\fdg@bu{1-(#1)}%
+  \pgfmathsetmacro\fdg@bdvx{3*(\fdg@bu)^2*\fdg@bp@bx%
+    +6*\fdg@bu*(#1)*(\fdg@bp@cx-\fdg@bp@bx)+3*(#1)^2*(\fdg@bp@dx-\fdg@bp@cx)}%
+  \pgfmathsetmacro\fdg@bdvy{3*(\fdg@bu)^2*\fdg@bp@by%
+    +6*\fdg@bu*(#1)*(\fdg@bp@cy-\fdg@bp@by)+3*(#1)^2*(\fdg@bp@dy-\fdg@bp@cy)}%
+}
+\def\fdg@bezspeed#1#2{\fdg@bezdvat{#2}\fdg@hypot#1\fdg@bdvx\fdg@bdvy}
+%% Scaled arc length over [#1,#2] via Gauss-Legendre 5-point → \fdg@bezlenr.
+\def\fdg@bezlen#1#2{%
+  \pgfmathsetmacro\fdg@bh{(#2)-(#1)}%
+  \fdg@bezspeed\fdg@bsA{(#1)+\fdg@bh*0.0469100770306680}
+  \fdg@bezspeed\fdg@bsB{(#1)+\fdg@bh*0.2307653449471585}
+  \fdg@bezspeed\fdg@bsC{(#1)+\fdg@bh*0.5}
+  \fdg@bezspeed\fdg@bsD{(#1)+\fdg@bh*0.7692346550528415}
+  \fdg@bezspeed\fdg@bsE{(#1)+\fdg@bh*0.9530899229693320}
+  \pgfmathsetmacro\fdg@bezlenr{\fdg@bh*(0.1184634425280945*\fdg@bsA%
+    +0.2393143352496832*\fdg@bsB+0.2844444444444444*\fdg@bsC%
+    +0.2393143352496832*\fdg@bsD+0.1184634425280945*\fdg@bsE)}%
+}
+%% Build the 32-entry cumulative LUT (\csname fdg@blut@<i>\endcsname, scaled
+%% lengths); \fdg@blutlen = scaled total, \fdg@atot = real total length.
+\def\fdg@bezbuildlut{%
+  \fdg@bezsetup
+  \expandafter\gdef\csname fdg@blut@0\endcsname{0}%
+  \gdef\fdg@blutlen{0}%
+  \foreach \fdg@bi in {1,...,31}{%
+    \pgfmathsetmacro\fdg@btp{(\fdg@bi-1)/31}\pgfmathsetmacro\fdg@btc{\fdg@bi/31}%
+    \fdg@bezlen{\fdg@btp}{\fdg@btc}%
+    \pgfmathsetmacro\fdg@bcum{\fdg@blutlen+\fdg@bezlenr}%
+    \global\let\fdg@blutlen\fdg@bcum
+    \expandafter\xdef\csname fdg@blut@\fdg@bi\endcsname{\fdg@blutlen}%
+  }%
+  \pgfmathsetmacro\fdg@atot{\fdg@blutlen*\fdgK}%
+}
+%% Parameter t at scaled arc length #1 (binary search + linear interp) → \fdg@bezt.
+\def\fdg@beztatlen#1{%
+  \pgfmathsetmacro\fdg@bsc{max(0,min(\fdg@blutlen,#1))}%
+  \fdg@blo=0 \fdg@bhi=31
+  \loop\ifnum\numexpr\fdg@bhi-\fdg@blo\relax>1
+    \fdg@bmid=\numexpr(\fdg@blo+\fdg@bhi)/2\relax
+    \pgfmathsetmacro\fdg@bmv{\csname fdg@blut@\the\fdg@bmid\endcsname}%
+    \ifdim\fdg@bmv pt<\fdg@bsc pt \fdg@blo=\fdg@bmid \else \fdg@bhi=\fdg@bmid \fi
+  \repeat
+  \pgfmathsetmacro\fdg@bvlo{\csname fdg@blut@\the\fdg@blo\endcsname}%
+  \pgfmathsetmacro\fdg@bvhi{\csname fdg@blut@\the\fdg@bhi\endcsname}%
+  \pgfmathsetmacro\fdg@bezt{(\fdg@bvhi-\fdg@bvlo>0.0000001)?%
+    ((\the\fdg@blo+(\fdg@bsc-\fdg@bvlo)/(\fdg@bvhi-\fdg@bvlo))/31):(\the\fdg@blo/31)}%
+}
+%% \fdg@frameat for a Bezier. Where the curve is stationary (an endpoint whose
+%% tangent has zero length) the derivative gives no direction: the frame is then
+%% the scene axes, as in geometry.rs, and \fdg@stationary is set to 1.
+\def\fdg@bezframe#1{%
+  \fdg@beztatlen{(#1)*\fdg@blutlen}%
+  \fdg@bezptat{\fdg@bezt}%
+  \pgfmathsetmacro\fdg@bx{\fdg@e@sx+\fdg@bpx*\fdgK}%
+  \pgfmathsetmacro\fdg@by{\fdg@e@sy+\fdg@bpy*\fdgK}%
+  \fdg@bezspeed\fdg@bsp{\fdg@bezt}%
+  \ifdim\fdg@bsp pt<0.002pt
+    \def\fdg@stationary{1}\def\fdg@mtx{1}\def\fdg@mty{0}%
+  \else
+    \def\fdg@stationary{0}%
+    \pgfmathsetmacro\fdg@mtx{\fdg@bdvx/\fdg@bsp}%
+    \pgfmathsetmacro\fdg@mty{\fdg@bdvy/\fdg@bsp}%
+  \fi
+  \fdg@setnormal
+}
+
+%% ---- Line-type modulation (wavy / springy) ----------------------------------
+%% Decorative displacement (\fdg@dpx,\fdg@dpy) at arc-length #1 along the
+%% current frame (\fdg@mtx/ty tangent, \fdg@mnx/ny normal). Mirrors
+%% geometry.rs `displacement`: wavy = amplitude*sin along the normal; springy =
+%% amplitudeX*cos along the tangent + amplitudeY*sin along the normal. The phase
+%% argument is in degrees (pgfmath trig is degree-based): phaseStart + 360*s/λ.
+\def\fdg@disp#1{%
+  % Reduce the phase fraction modulo one period BEFORE scaling to degrees:
+  % 360*s/lambda would overflow pgfmath (~16384) for a long line, and sin is
+  % 360-periodic anyway, so only the fractional turn matters.
+  \pgfmathsetmacro\fdg@argd{\fdg@lt@ps+360*mod((#1)/\fdg@mlam,1)}%
+  \ifx\fdg@lt@kind\fdg@kw@springy
+    \pgfmathsetmacro\fdg@dcs{cos(\fdg@argd)}\pgfmathsetmacro\fdg@dsn{sin(\fdg@argd)}%
+    \pgfmathsetmacro\fdg@dpx{\fdg@lt@ampx*\fdg@dcs*\fdg@mtx+\fdg@lt@ampy*\fdg@dsn*\fdg@mnx}%
+    \pgfmathsetmacro\fdg@dpy{\fdg@lt@ampx*\fdg@dcs*\fdg@mty+\fdg@lt@ampy*\fdg@dsn*\fdg@mny}%
+  \else
+    \pgfmathsetmacro\fdg@dd{\fdg@lt@amp*sin(\fdg@argd)}%
+    \pgfmathsetmacro\fdg@dpx{\fdg@dd*\fdg@mnx}\pgfmathsetmacro\fdg@dpy{\fdg@dd*\fdg@mny}%
+  \fi
+}
+\def\fdg@nodisp#1{\def\fdg@dpx{0}\def\fdg@dpy{0}}
+%% Snap the wavelength so the endpoint phases close (geometry.rs
+%% snap_wavelength); a line too short for it, like a straight line type, is not
+%% modulated. Sets
+%%   \fdg@dispat{s}   the displacement in the current frame;
+%%   \fdg@dax/day, \fdg@dbx/dby   its value at the two ends, which the ENDPOINT
+%%                    CORRECTION ramps away so the line meets its endpoints;
+%%   \fdg@turns       samples needed by the oscillation (10 per period).
+\def\fdg@modsetup{%
+  \let\fdg@dispat\fdg@nodisp
+  \def\fdg@dax{0}\def\fdg@day{0}\def\fdg@dbx{0}\def\fdg@dby{0}%
+  \def\fdg@turns{0}%
+  \ifx\fdg@lt@kind\fdg@kw@straight\else
+    \pgfmathsetmacro\fdg@mpt{(\fdg@lt@pe-\fdg@lt@ps)/360}%
+    % A tie is common (a length multiple of the wavelength) and goes up; the
+    % bias keeps it so when the length lost its last digit.
+    \pgfmathsetmacro\fdg@mden{round(\fdg@atot/\fdg@lt@wl-\fdg@mpt+0.001)+\fdg@mpt}%
+    \pgfmathsetmacro\fdg@mlam{(\fdg@mden>0.0001)?\fdg@atot/\fdg@mden:0}%
+    \ifdim\fdg@mlam pt>0.0001pt
+      \let\fdg@dispat\fdg@disp
+      \pgfmathtruncatemacro\fdg@turns{ceil(10*\fdg@mden)}%
+      \fdg@frameat{0}\fdg@disp{0}\let\fdg@dax\fdg@dpx\let\fdg@day\fdg@dpy
+      \fdg@frameat{1}\fdg@disp{\fdg@atot}\let\fdg@dbx\fdg@dpx\let\fdg@dby\fdg@dpy
+    \fi
+  \fi
+}
+
+%% ============================================================================
+%% Strands
+%% ============================================================================
+%% Draw ONE strand, offset \fdg@offset along the normal (0 = single line). The
+%% shapes TikZ draws exactly skip the sampler.
+\def\fdg@drawstrand{%
+  \fdg@ifloop{%
+    \pgfmathsetmacro\fdg@lr{abs(\fdg@c@sagitta)}%
+    \ifdim\fdg@lr pt>0.01pt
+      \ifx\fdg@lt@kind\fdg@kw@straight \fdg@drawcircle \else \fdg@drawsampled \fi
+    \fi
+  }{%
+    \let\fdg@draw\fdg@drawsampled
+    \ifx\fdg@lt@kind\fdg@kw@straight
+      \ifx\fdg@c@kind\fdg@kw@bezier
+        \ifdim\fdg@offset pt=0pt \let\fdg@draw\fdg@drawbezier \fi
+      \else
+        \pgfmathparse{(abs(\fdg@c@sagitta)<0.0001)?1:0}%
+        \ifdim\pgfmathresult pt>0.5pt \let\fdg@draw\fdg@drawsegment \fi
+      \fi
+    \fi
+    \fdg@draw
+  }%
+}
+%% Loop with a straight line type: a circle, concentric for a double line.
+\def\fdg@drawcircle{%
+  \pgfmathsetmacro\fdg@lreff{\fdg@lr-\fdg@offset}%
+  \ifdim\fdg@lreff pt>0.01pt
+    \pgfmathsetmacro\fdg@lcx{\fdg@e@sx+\fdg@lr*sin(\fdg@e@angle)}%
+    \pgfmathsetmacro\fdg@lcy{-(\fdg@e@sy-\fdg@lr*cos(\fdg@e@angle))}%
+    \fdg@S (\fdg@lcx,\fdg@lcy) circle [radius=\fdg@lreff];%
+  \fi
+}
+\def\fdg@drawsegment{%
+  \fdg@chordgeom
+  \pgfmathsetmacro\fdg@ox{-\fdg@offset*\fdg@cuy}%
+  \pgfmathsetmacro\fdg@oy{\fdg@offset*\fdg@cux}%
+  \pgfmathsetmacro\fdg@sxf{\fdg@e@sx+\fdg@ox}\pgfmathsetmacro\fdg@syf{-(\fdg@e@sy+\fdg@oy)}%
+  \pgfmathsetmacro\fdg@exf{\fdg@e@ex+\fdg@ox}\pgfmathsetmacro\fdg@eyf{-(\fdg@e@ey+\fdg@oy)}%
+  \fdg@S (\fdg@sxf,\fdg@syf)--(\fdg@exf,\fdg@eyf);%
+}
+%% Cubic Bezier: control points = endpoints pushed along their tangents.
+\def\fdg@drawbezier{%
+  % Control-point macro names must be letters only — a digit (e.g. \fdg@p1x)
+  % would truncate the control word at \fdg@p.
+  \pgfmathsetmacro\fdg@cpax{\fdg@e@sx+\fdg@c@sl*cos(\fdg@c@sa)}%
+  \pgfmathsetmacro\fdg@cpay{-(\fdg@e@sy+\fdg@c@sl*sin(\fdg@c@sa))}%
+  \pgfmathsetmacro\fdg@cpbx{\fdg@e@ex+\fdg@c@el*cos(\fdg@c@ea)}%
+  \pgfmathsetmacro\fdg@cpby{-(\fdg@e@ey+\fdg@c@el*sin(\fdg@c@ea))}%
+  \fdg@S (\fdg@e@sx,-\fdg@e@sy) .. controls (\fdg@cpax,\fdg@cpay)
+    and (\fdg@cpbx,\fdg@cpby) .. (\fdg@e@ex,-\fdg@e@ey);%
+}
+%% Everything else: sample the curve uniformly by arc length (so the wave has a
+%% constant wavelength and the offset is a true perpendicular offset), add the
+%% displacement, subtract the endpoint correction, and join smoothly.
+\def\fdg@drawsampled{%
+  \fdg@needcurve
+  \pgfmathtruncatemacro\fdg@mNm{max(\fdg@minN,\fdg@turns)-1}%
+  \gdef\fdg@plist{}%
+  \foreach \fdg@ii in {0,...,\fdg@mNm}{%
+    \pgfmathsetmacro\fdg@uu{\fdg@ii/\fdg@mNm}%
+    \fdg@frameat{\fdg@uu}%
+    \fdg@dispat{\fdg@uu*\fdg@atot}%
+    \pgfmathsetmacro\fdg@crx{\fdg@dax*(1-\fdg@uu)+\fdg@dbx*\fdg@uu}%
+    \pgfmathsetmacro\fdg@cry{\fdg@day*(1-\fdg@uu)+\fdg@dby*\fdg@uu}%
+    \pgfmathsetmacro\fdg@px{\fdg@bx+\fdg@dpx-\fdg@crx+\fdg@offset*\fdg@mnx}%
+    \pgfmathsetmacro\fdg@py{-(\fdg@by+\fdg@dpy-\fdg@cry+\fdg@offset*\fdg@mny)}%
+    \xdef\fdg@plist{\fdg@plist (\fdg@px,\fdg@py)}%
+  }%
+  \fdg@S plot[smooth] coordinates {\fdg@plist};%
+}
+
+%% A list of brace groups `{…}, {…}` given as a key value (markers=, edges=)
+%% loses its outer braces when it has ONE element: pgfkeys strips the braces
+%% of a fully braced value, so `markers={ {position=100, fill={…}} }` is stored
+%% as `position=100, fill={…}` and `.list` would split it at the comma into two
+%% bogus items. \fdg@bracelist\macro re-wraps such a list (first token not a
+%% `{`) into one brace group; a list that still starts with `{` is untouched.
+\def\fdg@bracelist#1{%
+  \def\fdg@bl@target{#1}%
+  \expandafter\fdg@bl@peek#1\fdg@bl@stop
+}
+\def\fdg@bl@peek{\futurelet\fdg@bl@tok\fdg@bl@test}
+\def\fdg@bl@test#1\fdg@bl@stop{%
+  \ifx\fdg@bl@tok\bgroup\else
+    \expandafter\fdg@bl@wrap\fdg@bl@target
+  \fi
+}
+\def\fdg@bl@wrap#1{\expandafter\def\expandafter#1\expandafter{\expandafter{#1}}}
+
+%% An edge: its strand(s), then the inline markers.
+\long\def\fdg@vII@edge#1{%
+  \def\fdg@e@sx{0}\def\fdg@e@sy{0}\def\fdg@e@ex{0}\def\fdg@e@ey{0}\def\fdg@e@angle{0}%
+  \def\fdg@e@markers{}%
+  \fdg@curv@reset \fdg@stroke@reset \fdg@linetype@reset \fdg@mult@reset
+  \pgfkeys{/fdg/edge/.cd,#1}%
+  \fdg@buildstroke
+  \let\fdg@needcurve\fdg@curvesetup
+  \ifx\fdg@m@kind\fdg@kw@double
+    \pgfmathsetmacro\fdg@hsp{\fdg@m@spacing/2}%
+    \pgfmathsetmacro\fdg@offset{-\fdg@hsp}\fdg@drawstrand
+    \pgfmathsetmacro\fdg@offset{\fdg@hsp}\fdg@drawstrand
+  \else
+    \def\fdg@offset{0}\fdg@drawstrand
+  \fi
+  % Inline markers, on the centre baseline, after the strands.
+  \ifx\fdg@e@markers\fdg@empty\else
+    % Iterate the marker list with pgfkeys' `.list` (it strips each element's
+    % outer braces but keeps nested ones — \foreach does neither reliably).
+    \fdg@needcurve
+    \fdg@bracelist\fdg@e@markers
+    \pgfkeys{/fdg/markeritem/.list/.expand once=\fdg@e@markers}%
+  \fi
+}
+
+%% ============================================================================
+%% Inline markers (arrows / glyphs pinned along the centre baseline)
+%% ============================================================================
+%% Point \fdg@mpx/mpy and tangent angle \fdg@mtang (degrees, scene coordinates)
+%% of a marker at the fraction #1 (= position/100) of the CENTRE baseline: the
+%% curve the decoration wraps around, endpoint correction included. Mirrors
+%% render/marker.ts, which places markers on the engine's samples:
+%%   - the tangent includes the slope of the correction;
+%%   - outside [0,1] the marker goes STRAIGHT on along the first/last segment of
+%%     the samples (10 for a plain curve), whose direction is the tangent at the
+%%     middle of that segment, and keeps the angle it has at the endpoint.
+\def\fdg@markerframe#1{%
+  \pgfmathsetmacro\fdg@mku{max(0,min(1,#1))}%
+  \pgfmathsetmacro\fdg@mkover{(#1)-\fdg@mku}%
+  \def\fdg@stationary{0}%
+  \fdg@frameat{\fdg@mku}%
+  \pgfmathsetmacro\fdg@mpx{\fdg@bx-\fdg@dax*(1-(#1))-\fdg@dbx*(#1)}%
+  \pgfmathsetmacro\fdg@mpy{\fdg@by-\fdg@day*(1-(#1))-\fdg@dby*(#1)}%
+  % No tangent exactly there: take the one just inside the curve.
+  \ifnum\fdg@stationary=1 \fdg@frameat{0.98*\fdg@mku+0.01}\fi
+  \pgfmathsetmacro\fdg@mtang{atan2(\fdg@atot*\fdg@mty-(\fdg@dby-\fdg@day),%
+    \fdg@atot*\fdg@mtx-(\fdg@dbx-\fdg@dax))}%
+  \ifdim\fdg@mkover pt=0pt\else
+    \pgfmathsetmacro\fdg@mkhalf{0.5/(max(10,\fdg@turns)-1)}%
+    \fdg@frameat{abs(\fdg@mku-\fdg@mkhalf)}%
+    \pgfmathsetmacro\fdg@mpx{\fdg@mpx+\fdg@mkover*\fdg@atot*\fdg@mtx}%
+    \pgfmathsetmacro\fdg@mpy{\fdg@mpy+\fdg@mkover*\fdg@atot*\fdg@mty}%
+  \fi
+}
+
+\pgfkeys{/fdg/marker/.cd,
+  position/.store in=\fdg@mk@pos,
+  shape/.code={\fdg@parseshape{#1}},
+  stroke/.code={\fdg@parsestroke{#1}},
+  fill/.code={\fdg@parsefill{#1}},
+  orientToTangent/.store in=\fdg@mk@orient,
+  angleOffset/.store in=\fdg@mk@angoff,
+  shiftX/.store in=\fdg@mk@shx,
+  shiftY/.store in=\fdg@mk@shy,
+}
+%% One inline marker (the brace-group of keys is #1). Mirrors
+%% ui/render/marker.ts / Typst _render-marker.
+\def\fdg@rendermarker#1{%
+  % marker defaults: an arrow glyph, no outline, black fill, at mid-curve
+  \def\fdg@mk@pos{50}\def\fdg@mk@orient{true}\def\fdg@mk@angoff{0}%
+  \def\fdg@mk@shx{0}\def\fdg@mk@shy{0}%
+  \fdg@shape@reset \def\fdg@sh@kind{arrow}\def\fdg@sh@w{9}\def\fdg@sh@h{6}%
+  \fdg@stroke@reset \def\fdg@s@kind{none}%
+  \fdg@fill@reset \def\fdg@f@kind{color}\definecolor{fdgFillColor}{RGB}{0,0,0}%
+  \pgfkeys{/fdg/marker/.cd,#1}%
+  \fdg@buildstroke \fdg@buildfill
+  \pgfmathsetmacro\fdg@mkt{(\fdg@mk@pos)/100}%
+  \fdg@markerframe{\fdg@mkt}%
+  \ifx\fdg@mk@orient\fdg@kw@false
+    \pgfmathsetmacro\fdg@mkang{\fdg@mk@angoff}%
+    \pgfmathsetmacro\fdg@mkfx{\fdg@mpx+\fdg@mk@shx}%
+    \pgfmathsetmacro\fdg@mkfy{-(\fdg@mpy+\fdg@mk@shy)}%
+  \else
+    \pgfmathsetmacro\fdg@mkang{\fdg@mk@angoff+\fdg@mtang}%
+    \pgfmathsetmacro\fdg@mkfx{\fdg@mpx+\fdg@mk@shx*cos(\fdg@mtang)-\fdg@mk@shy*sin(\fdg@mtang)}%
+    \pgfmathsetmacro\fdg@mkfy{-(\fdg@mpy+\fdg@mk@shx*sin(\fdg@mtang)+\fdg@mk@shy*cos(\fdg@mtang))}%
+  \fi
+  \let\fdg@patcancel\fdg@mkang  % keep a marker's pattern fill world-oriented
+  \scope[shift={(\fdg@mkfx,\fdg@mkfy)},rotate={-\fdg@mkang}]%
+    \csname fdg@glyph@\fdg@sh@kind\endcsname
+  \endscope
+}
+%% One element of the markers list (pgfkeys `.list` strips its outer braces).
+\pgfkeys{/fdg/markeritem/.code={\fdg@rendermarker{#1}}}
+
+%% ============================================================================
+%% Path: a filled interior traced along its member edges' baselines
+%% ============================================================================
+%% Each member edge copies its geometry inline; we sample its baseline and append
+%% the points to \fdg@pathpts, then fill the closed polygon (`-- cycle` joins
+%% non-touching endpoints and closes last->first with implicit straight pieces,
+%% like the SVG renderer / Typst _render-path).
+\pgfkeys{/fdg/pathedge/.cd,
+  start/.code={\fdg@parsepair{#1}\let\fdg@e@sx\fdg@pairx\let\fdg@e@sy\fdg@pairy},
+  end/.code={\fdg@parsepair{#1}\let\fdg@e@ex\fdg@pairx\let\fdg@e@ey\fdg@pairy},
+  curvature/.code={\fdg@parsecurv{#1}},
+  angle/.store in=\fdg@e@angle,
+  lineType/.code={\fdg@parselinetype{#1}},
+  reversed/.store in=\fdg@pe@rev,
+}
+\def\fdg@samplepathedge{%
+  % A straight member needs only its endpoints; a curved one (arc / Bezier /
+  % loop) is sampled finely, since the fill is a SHARP polygon (a smooth plot
+  % overshoots at the corners where members meet).
+  \ifx\fdg@c@kind\fdg@kw@bezier
+    \def\fdg@psteps{48}%
+  \else
+    \pgfmathparse{(abs(\fdg@c@sagitta)>0.0001)?48:1}%
+    \pgfmathtruncatemacro\fdg@psteps{\pgfmathresult}%
+  \fi
+  \ifx\fdg@pe@rev\fdg@kw@false
+    \def\fdg@ptstart{0}\pgfmathsetmacro\fdg@ptdelta{1/\fdg@psteps}%
+  \else
+    \def\fdg@ptstart{1}\pgfmathsetmacro\fdg@ptdelta{-1/\fdg@psteps}%
+  \fi
+  \fdg@needcurve
+  \foreach \fdg@pk in {0,...,\fdg@psteps}{%
+    \pgfmathsetmacro\fdg@pt{\fdg@ptstart+\fdg@pk*\fdg@ptdelta}%
+    \fdg@frameat{\fdg@pt}%
+    \pgfmathsetmacro\fdg@ppy{-\fdg@by}%
+    \fdg@pathaddpt{\fdg@bx}{\fdg@ppy}%
+  }%
+}
+%% ---- Path members with a wavy / springy line type ---------------------------
+%% The fill follows the DRAWN line (owner spec, as `continueAlongEdgeD`
+%% in ui/render/curve.ts): such a member contributes its decorated centre strand.
+%% Rather than duplicate the modulation code, the strand is drawn with \fdg@S
+%% redefined to CAPTURE the point list of its `plot[smooth] coordinates {…}`
+%% instead of stroking it (every modulated draw ends in exactly that form).
+\def\fdg@capS#1;{\fdg@cap@try#1coordinates{}\fdg@cap@end}
+\def\fdg@cap@try#1coordinates#2#3\fdg@cap@end{\xdef\fdg@cap{#2}}
+%% Walk a "(x,y) (x,y) …" list: #2 is called with {x}{y} for each point.
+\def\fdg@forpts#1#2{%
+  \def\fdg@fp@do{#2}%
+  \expandafter\fdg@fp@step#1(\fdg@fp@stop,)%
+}
+\def\fdg@fp@stopmark{\fdg@fp@stop}
+\def\fdg@fp@step#1(#2,#3){%
+  \def\fdg@fp@x{#2}%
+  \ifx\fdg@fp@x\fdg@fp@stopmark
+    \expandafter\pgfutil@gobble
+  \else
+    \expandafter\pgfutil@firstofone
+  \fi
+  {\fdg@fp@do{#2}{#3}\fdg@fp@step}%
+}
+%% Append one TeX-frame point to the path polygon (+ its bounding box).
+\def\fdg@pathaddpt#1#2{%
+  \xdef\fdg@pathpts{\fdg@pathpts (#1,#2)}%
+  \pgfmathsetmacro\fdg@tmp{min(\fdg@pbminx,#1)}\xdef\fdg@pbminx{\fdg@tmp}%
+  \pgfmathsetmacro\fdg@tmp{max(\fdg@pbmaxx,#1)}\xdef\fdg@pbmaxx{\fdg@tmp}%
+  \pgfmathsetmacro\fdg@tmp{min(\fdg@pbminy,#2)}\xdef\fdg@pbminy{\fdg@tmp}%
+  \pgfmathsetmacro\fdg@tmp{max(\fdg@pbmaxy,#2)}\xdef\fdg@pbmaxy{\fdg@tmp}%
+}
+\def\fdg@revpush#1#2{\xdef\fdg@caprev{(#1,#2) \fdg@caprev}}
+\def\fdg@samplepathmod{%
+  \gdef\fdg@cap{}%
+  \begingroup
+    \let\fdg@S\fdg@capS \def\fdg@offset{0}%
+    \fdg@drawstrand
+  \endgroup
+  \ifx\fdg@cap\fdg@empty
+    \fdg@samplepathedge % no plot captured (degenerate): fall back to the baseline
+  \else
+    \ifx\fdg@pe@rev\fdg@kw@false\else
+      \gdef\fdg@caprev{}\fdg@forpts\fdg@cap\fdg@revpush
+      \global\let\fdg@cap\fdg@caprev
+    \fi
+    \fdg@forpts\fdg@cap\fdg@pathaddpt
+  \fi
+}
+%% One member edge of a path (parse its inline geometry, then sample).
+\def\fdg@pathedge#1{%
+  \def\fdg@e@sx{0}\def\fdg@e@sy{0}\def\fdg@e@ex{0}\def\fdg@e@ey{0}%
+  \def\fdg@e@angle{0}\def\fdg@pe@rev{false}%
+  \fdg@curv@reset \fdg@linetype@reset
+  \pgfkeys{/fdg/pathedge/.cd,#1}%
+  \let\fdg@needcurve\fdg@curvesetup
+  \ifx\fdg@lt@kind\fdg@kw@straight
+    \fdg@samplepathedge
+  \else
+    \fdg@samplepathmod
+  \fi
+}
+\pgfkeys{/fdg/pathedgeitem/.code={\fdg@pathedge{#1}}}
+\pgfkeys{/fdg/path/.cd,
+  fill/.code={\fdg@parsefill{#1}},
+  edges/.store in=\fdg@e@pathedges,
+}
+\long\def\fdg@vII@path#1{%
+  \fdg@fill@reset \def\fdg@e@pathedges{}%
+  \pgfkeys{/fdg/path/.cd,#1}%
+  \fdg@buildfill
+  \ifx\fdg@e@pathedges\fdg@empty\else
+    \gdef\fdg@pathpts{}%
+    \gdef\fdg@pbminx{16000}\gdef\fdg@pbmaxx{-16000}%
+    \gdef\fdg@pbminy{16000}\gdef\fdg@pbmaxy{-16000}%
+    \fdg@bracelist\fdg@e@pathedges
+    \pgfkeys{/fdg/pathedgeitem/.list/.expand once=\fdg@e@pathedges}%
+    \ifx\fdg@f@kind\fdg@kw@none\else
+      \ifx\fdg@f@kind\fdg@kw@pattern
+        \pgfmathsetmacro\fdg@pcx{\fdg@pbminx/2+\fdg@pbmaxx/2}%
+        \pgfmathsetmacro\fdg@pcy{\fdg@pbminy/2+\fdg@pbmaxy/2}%
+        \pgfmathsetmacro\fdg@pce{max((\fdg@pbmaxx-\fdg@pbminx)/2,(\fdg@pbmaxy-\fdg@pbminy)/2)}%
+        \def\fdg@patcancel{0}%
+        \fdg@drawpatternat{plot coordinates {\fdg@pathpts} -- cycle}%
+          {\fdg@pcx}{\fdg@pcy}{\fdg@pce}%
+      \else
+        \fill[fdgFillColor,fill opacity=\fdg@f@op]
+          plot coordinates {\fdg@pathpts} -- cycle;%
+      \fi
+    \fi
+  \fi
+}
+
+%% ============================================================================
+%% Version dispatch + public commands
+%% ============================================================================
+%% Before any \fdgversion the object commands raise a clear error.
+\def\fdg@needversion#1{%
+  \fdg@error{\string\fdgversion\space must be called before any diagram command}}
+\let\fdgnode\fdg@needversion
+\let\fdgedge\fdg@needversion
+\let\fdgpath\fdg@needversion
+\let\fdgtext\fdg@needversion
+
+%% \fdgversion{<major.minor>} (re)binds the object commands to that version's
+%% implementation. Only v2 exists; a future v3 would rebind the SAME names, so a
+%% document may hold diagrams of different versions.
+\def\fdgversion#1{%
+  \pgfmathtruncatemacro{\fdg@major}{#1}%
+  \ifnum\fdg@major=2\relax
+    \let\fdgnode\fdg@vII@node
+    \let\fdgedge\fdg@vII@edge
+    \let\fdgpath\fdg@vII@path
+    \let\fdgtext\fdg@vII@text
+  \else
+    \fdg@error{unsupported file version '#1' (this package renders only v2.x)}%
+  \fi
+}
+
+%% ============================================================================
+%% The diagram wrapper
+%% ============================================================================
+%% \feyndrawgram{ <object commands> } opens a tikzpicture with the scene unit
+%% (1pt × scale) and the y-flip handled per-coordinate by the object commands.
+%% Uses the plain \tikzpicture/\endtikzpicture forms so it works in every format.
+\long\def\feyndrawgram#1{%
+  \tikzpicture[x=1pt,y=1pt,scale=\fdg@scale,line cap=round,line join=round]%
+    #1%
+  \endtikzpicture
+}
+
+%% Restore the caller's @ catcode.
+\catcode`\@=\fdgAtCatcode\relax
+\endinput

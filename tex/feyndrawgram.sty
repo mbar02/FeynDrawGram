@@ -1,0 +1,34 @@
+%% =============================================================================
+%% feyndrawgram.sty — LaTeX binding for the FeynDrawGram TeX renderer
+%% -----------------------------------------------------------------------------
+%% Usage:  \usepackage{feyndrawgram}
+%% then drop in a diagram exported from the web app:
+%%   \fdgversion{2.0}
+%%   \feyndrawgram{ \fdgnode{...} \fdgedge{...} ... }
+%%
+%% This is a thin wrapper: it loads TikZ, defines what depends on the format and
+%% loads the shared core (feyndrawgram.code.tex), which holds the actual
+%% implementation. The plain TeX counterpart is feyndrawgram.tex.
+%%
+%% Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+%% Authors: Martino Barbieri, Luigi de Gennaro
+%% https://github.com/mbar02/FeynDrawGram
+%%
+%% This program is free software: you can redistribute it and/or modify it
+%% under the terms of the GNU General Public License as published by the Free
+%% Software Foundation, either version 3 of the License, or (at your option)
+%% any later version. It is distributed WITHOUT ANY WARRANTY; see the GNU
+%% General Public License for details: <https://www.gnu.org/licenses/>.
+%% =============================================================================
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{feyndrawgram}[2026/12/23 v2.0.0 Feynman diagram renderer (TikZ)]
+
+\RequirePackage{tikz}
+
+%% Format-dependent aliases used by the core.
+\newcommand*\fdg@error[1]{\PackageError{feyndrawgram}{#1}{}}
+\newcommand*\fdg@docsize{\f@size}% current font size, in pt
+
+\input{feyndrawgram.code.tex}
+
+\endinput

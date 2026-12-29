@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="24"
+   height="24"
+   viewBox="0 0 24 24"
+   version="1.1"
+   id="svg1"
+   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   sodipodi:docname="theme-light.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="false"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="px"
+     showgrid="true"
+     inkscape:zoom="25.834451"
+     inkscape:cx="11.167259"
+     inkscape:cy="9.3092747"
+     inkscape:window-width="1496"
+     inkscape:window-height="910"
+     inkscape:window-x="0"
+     inkscape:window-y="29"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="layer1"
+     showborder="false">
+    <inkscape:grid
+       id="grid1"
+       units="px"
+       originx="0"
+       originy="0"
+       spacingx="1"
+       spacingy="1"
+       empcolor="#0099e5"
+       empopacity="0.30196078"
+       color="#0099e5"
+       opacity="0.14901961"
+       empspacing="5"
+       enabled="true"
+       visible="true" />
+  </sodipodi:namedview>
+  <defs
+     id="defs1" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1">
+    <circle
+       style="fill:#dfdfdf;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke;fill-opacity:1"
+       id="path1"
+       cx="12"
+       cy="12"
+       r="5.5" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="M 12,4 V 3"
+       id="path2" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="M 12,4 V 3"
+       id="path3"
+       transform="rotate(45 12 12)" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="m 20,12 h 1"
+       id="path4" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="m 20,12 h 1"
+       id="path7"
+       transform="rotate(45 12 12)" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="m 12,20 v 1"
+       id="path5" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="m 12,20 v 1"
+       id="path8"
+       transform="rotate(45 12 12)" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="M 4,12 H 3"
+       id="path6" />
+    <path
+       style="fill:none;stroke:#7f7f7f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;paint-order:fill markers stroke"
+       d="M 4,12 H 3"
+       id="path9"
+       transform="rotate(45 12 12)" />
+  </g>
+</svg>

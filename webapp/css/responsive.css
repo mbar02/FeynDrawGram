@@ -1,0 +1,106 @@
+/* =============================================================================
+ * responsive.css — Mobile adaptation
+ * -----------------------------------------------------------------------------
+ * Desktop-first: base styles in layout.css target desktop. Here we redefine
+ * ONLY what changes on narrow screens.
+ *
+ * The side panel is already an OVERLAY over the canvas on every viewport, so
+ * the mobile behavior is mostly: make it full-height/wider, add a dimming
+ * backdrop behind it, and enlarge touch targets.
+ *
+ * The "panel open" state is driven by .fdg-app[data-panel-open="true"]
+ * (toggled in ts/ui/sidepanel.ts). Here we only define the visual skin.
+ *
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * ========================================================================== */
+
+/* By default, hide the error message for users with large screens */
+#fdg-mobile-blocker {
+  display: none;
+}
+
+/* Main breakpoint: below 768px we treat it as "mobile / narrow tablet" */
+@media (max-width: 768px) {
+  /* Panel spans the full safe height and most of the width */
+  .fdg-sidepanel {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(85vw, var(--fdg-sidepanel-w));
+    max-width: 85vw;
+    border-radius: 0;
+    border-top: none;
+    border-bottom: none;
+    border-right: none;
+    /* respect insets while floating as a drawer */
+    padding-top:    env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* When hidden, slide fully off-screen (no leftover gap) */
+  .fdg-app[data-panel-open="false"] .fdg-sidepanel {
+    transform: translateX(100%);
+  }
+
+  /* Dimming backdrop behind the open drawer */
+  .fdg-app[data-panel-open="true"]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: calc(var(--fdg-z-panel) - 1);
+  }
+
+  /* Larger touch targets on mobile */
+  .fdg-tool {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* The status bar shows fewer fields: hide the secondary ones */
+  .fdg-status-field[data-priority="low"] {
+    display: none;
+  }
+}
+
+/* Very narrow screens (phones in portrait) */
+@media (max-width: 420px) {
+  /* Show the blocker message covering the entire screen */
+  #fdg-mobile-blocker {
+    display: flex; /* Use flexbox to center the content perfectly */
+    justify-content: center;
+    align-items: center;
+
+    position: fixed; /* Pin it to the viewport */
+    top: 0;
+    left: 0;
+    width: 100vw; /* 100% of the viewport width */
+    height: 100vh; /* 100% of the viewport height */
+
+    background-color: var(--fdg-color-bg);
+
+    z-index: 32767;
+  }
+
+  /* Some styling to make the warning box look nice (optional) */
+  .fdg-blocker-content {
+    background: var(--fdg-color-surface);
+    padding: 30px;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px var(--fdg-color-shadow);
+    color: var(--fdg-color-text-muted);
+    text-align: center;
+    max-width: 90%;
+  }
+
+  .fdg-blocker-content h2 {
+    color: var(--fdg-color-text);
+    margin-top: 0;
+  }
+
+  #fdg-app {
+    display: none;
+  }
+}

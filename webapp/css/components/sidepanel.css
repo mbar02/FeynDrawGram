@@ -1,0 +1,778 @@
+/* =============================================================================
+ * components/sidepanel.css — Right side panel (overlay)
+ * -----------------------------------------------------------------------------
+ * The panel floats over the canvas (positioning handled in layout.css). This
+ * file styles only its INTERNAL content. Two stacked sections:
+ *   1. Properties / customization of the selected object
+ *   2. Layer order (reorderable list)
+ * Sections are collapsible to free up space when needed.
+ *
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * ========================================================================== */
+
+/* Generic panel section. Heights are set by JS (SidepanelSplitter) at runtime;
+ * the body inside scrolls if its content overflows. min-height: 0 is what lets
+ * a flex child shrink below the natural size of its content. */
+.fdg-panel-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--fdg-color-border);
+}
+
+/* Sections (and their sliders) the current editor mode does not use. */
+.fdg-panel-section[hidden],
+.fdg-splitter[hidden] {
+  display: none;
+}
+
+/* The draggable bar between Properties and Layers. Visually a thin strip with
+ * a couple of pixels of "grip" in the middle; the cursor turns into row-resize
+ * on hover so the affordance is unambiguous. */
+.fdg-splitter {
+  flex: 0 0 6px;
+  background: var(--fdg-color-surface-2);
+  border-top: 1px solid var(--fdg-color-border);
+  border-bottom: 1px solid var(--fdg-color-border);
+  cursor: row-resize;
+  position: relative;
+}
+
+.fdg-splitter::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 30px;
+  height: 2px;
+  background: var(--fdg-color-border);
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+}
+
+.fdg-splitter:hover,
+.fdg-splitter:focus-visible {
+  background: var(--fdg-color-hover);
+  outline: none;
+}
+
+/* Inert: no open section on one side, so there is nothing to resize. Drop the
+ * resize affordance and dim the grip. (SidePanelLayout adds `.is-inert` and
+ * also ignores pointerdown on it.) */
+.fdg-splitter.is-inert {
+  cursor: default;
+}
+.fdg-splitter.is-inert::after {
+  opacity: 0.3;
+}
+
+.fdg-panel-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 var(--fdg-space-3);
+  font-size: var(--fdg-fs-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fdg-color-text-muted);
+  background: var(--fdg-color-surface-2);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.fdg-panel-section__body {
+  /* Fill the open section below its header and scroll if the content is
+   * taller. min-height:0 is required for a flex child to shrink below its
+   * content's natural height (otherwise it would refuse to scroll). The
+   * accordion (SidePanelLayout) grows/shrinks the SECTION via flex-grow
+   * weights; the body just takes whatever is left under the header. */
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--fdg-space-2) var(--fdg-space-3);
+  overflow-y: auto;
+  /* Hard rule for the whole panel: NEVER scroll horizontally. Anything that
+   * would overflow gets clipped instead; rows are designed to wrap or
+   * ellipsize before reaching this point. */
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+/* Header is a collapse toggle: hover affordance + a chevron that points down
+ * when expanded and right when collapsed. The header already has
+ * `cursor: pointer` and `justify-content: space-between`, so the chevron
+ * (::after) sits at the right edge opposite the title. */
+.fdg-panel-section__header:hover,
+.fdg-panel-section__header:focus-visible {
+  background: var(--fdg-color-hover);
+  outline: none;
+}
+
+.fdg-panel-section__header::after {
+  content: "\25be"; /* ▾ */
+  margin-left: var(--fdg-space-2);
+  font-size: 0.85em;
+  line-height: 1;
+  color: var(--fdg-color-text-muted);
+  transition: transform 0.12s ease;
+}
+
+.fdg-panel-section.is-collapsed .fdg-panel-section__header::after {
+  transform: rotate(-90deg); /* ▸ */
+}
+
+/* Collapsed: only the header bar shows; the body is removed from layout so the
+ * section shrinks to header height (SidePanelLayout sets `flex: 0 0 30px`). */
+.fdg-panel-section.is-collapsed .fdg-panel-section__body {
+  display: none;
+}
+
+/* Every form control inside the panel uses border-box so that width: 100%
+ * plus padding doesn't push the parent's content box wider than itself. */
+.fdg-panel-section__body input,
+.fdg-panel-section__body select,
+.fdg-panel-section__body button {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* ---- Preset bar at the top of the Properties panel -------------------- */
+/* The preset row sits at the top of the panel when a creator tool is
+ * active (NodeTool, EdgeTool, …). It uses the standard fdg-prop-row
+ * column layout (label-above-control); the marker class lets us add a
+ * subtle bottom border so the bar reads as a distinct section. */
+.fdg-preset-bar {
+  padding-bottom: var(--fdg-space-2);
+  margin-bottom: var(--fdg-space-2);
+  border-bottom: 1px solid var(--fdg-color-border);
+}
+
+.fdg-preset-bar select {
+  width: 100%;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+/* ---- Preset gallery (quick mode, ui/preset-gallery.ts) ----------------- */
+.fdg-preset-gallery__title {
+  margin: var(--fdg-space-2) 0 var(--fdg-space-1);
+  font-size: var(--fdg-fs-sm);
+  font-weight: 600;
+  color: var(--fdg-color-text-muted);
+}
+
+.fdg-preset-gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--fdg-space-1);
+}
+
+.fdg-preset-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--fdg-space-1);
+  padding: var(--fdg-space-2) var(--fdg-space-1);
+  font-size: var(--fdg-fs-xs);
+  line-height: 1.2;
+  text-align: center;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+
+.fdg-preset-tile:hover {
+  background: var(--fdg-color-hover);
+}
+
+.fdg-preset-tile[aria-pressed="true"] {
+  background: var(--fdg-color-accent-soft);
+  border-color: var(--fdg-color-accent);
+}
+
+.fdg-preset-tile__icon svg {
+  display: block;
+  height: 20px;
+  width: auto;
+  max-width: 100%;
+}
+
+/* Back from the properties of an object to the gallery. */
+.fdg-panel-back {
+  margin-bottom: var(--fdg-space-2);
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-accent);
+  cursor: pointer;
+}
+
+/* ---- Icon dropdown (composites/icon-select.ts) ------------------------- *
+ * A custom <select> replacement that shows an icon + label per row (native
+ * options can't hold SVG). Used by the preset bar and the node/edge type
+ * selectors. */
+.fdg-iconselect {
+  position: relative;
+  width: 100%;
+}
+.fdg-iconselect__trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  width: 100%;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  text-align: left;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+.fdg-iconselect__trigger:hover {
+  background: var(--fdg-color-hover);
+}
+.fdg-iconselect__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fdg-iconselect__caret {
+  flex: 0 0 auto;
+  opacity: 0.6;
+}
+.fdg-iconselect__icon {
+  display: inline-flex;
+  align-items: center;
+  /* Width follows the icon's aspect ratio (fixed height): square glyphs stay
+   * 18x18, the wide line presets (viewBox 64x24, imported from the file) render
+   * proportionally wide instead of being squished into a square. */
+  flex: 0 0 auto;
+  height: 18px;
+}
+.fdg-iconselect__icon:empty {
+  display: none; /* no phantom gap when a row has no icon */
+}
+.fdg-iconselect__icon svg {
+  display: block;
+  height: 18px;
+  width: auto;
+  max-width: 64px;
+}
+.fdg-iconselect__menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: var(--fdg-z-popover);
+  margin: 0;
+  padding: var(--fdg-space-1);
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--fdg-color-surface);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  box-shadow: 0 4px 12px var(--fdg-color-shadow);
+}
+.fdg-iconselect__option {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+.fdg-iconselect__option:hover {
+  background: var(--fdg-color-hover);
+}
+.fdg-iconselect__option[aria-selected="true"] {
+  background: var(--fdg-color-active);
+}
+
+/* ---- Properties: label + control rows --------------------------------- */
+/* Vertical stack: label on top, control directly below it. This keeps the
+ * panel usable at narrow widths — the previous side-by-side layout pushed
+ * composite editors past the panel edge whenever the user shrank the side
+ * panel or used a small viewport. The control always gets the full panel
+ * width. */
+.fdg-prop-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fdg-space-1);
+  margin-bottom: var(--fdg-space-2);
+  min-width: 0;
+}
+
+.fdg-prop-row__label {
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
+  /* Allow wrap on the rare long labels rather than ellipsizing — there's no
+   * horizontal pressure now, and a wrapped label is clearer than "...". */
+  overflow-wrap: break-word;
+}
+
+.fdg-prop-row__control {
+  min-width: 0;
+}
+
+.fdg-prop-row__control input,
+.fdg-prop-row__control select {
+  width: 100%;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+/* ---- Color picker (custom RGBA popover) ------------------------------- */
+/* The in-panel wrap holds just the trigger swatch. The popover is portaled
+ * to <body> (position: fixed, see color-editor.ts) so the panel's
+ * overflow:hidden can't clip it. */
+.fdg-color-control {
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+}
+
+/* Trigger swatch + palette swatches: the current color (--swatch-color,
+ * possibly translucent) is painted ON TOP of an alpha checkerboard so the
+ * opacity is visible at a glance. */
+.fdg-color-swatch,
+.fdg-color-palette__sw {
+  --checker: #c8c8c8;
+  background-image:
+    linear-gradient(var(--swatch-color, transparent), var(--swatch-color, transparent)),
+    repeating-conic-gradient(var(--checker) 0% 25%, #fff 0% 50%);
+  background-size: 100% 100%, 10px 10px;
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+  padding: 0;
+}
+
+.fdg-color-swatch {
+  width: 100%;
+  height: 24px;
+}
+
+/* The dropdown. JS sets top/left from the swatch's bounding rect. */
+.fdg-color-popover {
+  position: fixed;
+  z-index: 1000;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--fdg-space-2);
+  padding: var(--fdg-space-2);
+  background: var(--fdg-color-surface, var(--fdg-color-bg));
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.fdg-color-palette {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+
+.fdg-color-palette__sw {
+  height: 20px;
+}
+
+.fdg-color-popover__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fdg-color-popover__label {
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
+}
+
+.fdg-color-popover input[type="text"],
+.fdg-color-popover input[type="range"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.fdg-color-code {
+  font-family: var(--fdg-font-mono, ui-monospace, monospace);
+  font-size: var(--fdg-fs-sm);
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+.fdg-color-eyedropper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fdg-space-1);
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-surface-2, var(--fdg-color-bg));
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+.fdg-color-eyedropper__icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+.fdg-color-eyedropper__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Mixed-value state: a shared flat control whose objects disagree shows "empty". */
+.fdg-prop-row__control .is-mixed {
+  border-style: dashed;
+  color: var(--fdg-color-text-muted);
+}
+
+/* Empty state when there is no selection */
+.fdg-panel-empty {
+  padding: var(--fdg-space-3);
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
+  font-style: italic;
+}
+
+/* Creation-mode hint: explains the fields below configure the NEXT object. */
+.fdg-panel-hint {
+  margin: 0;
+  padding: var(--fdg-space-2) var(--fdg-space-3);
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
+}
+
+/* ---- Composite editors (stroke, filling, lineType, curvature, …) ------- */
+/* A composite is a small block of indented rows shown inside a property row's
+ * control column. Each editor is wrapped in .fdg-composite for visual grouping
+ * (left border + a slight indent) so it reads as a nested form. */
+.fdg-composite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fdg-space-1);
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  border-left: 2px solid var(--fdg-color-border);
+}
+
+/* Same vertical stacking as .fdg-prop-row. Sub-rows of a composite editor
+ * already live indented inside a property row, so stacking them keeps the
+ * whole panel readable even at narrow widths. */
+.fdg-composite-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fdg-space-1);
+  min-width: 0;
+}
+
+.fdg-composite-row__label {
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
+  overflow-wrap: break-word;
+}
+
+.fdg-composite-row__control {
+  min-width: 0;
+}
+
+.fdg-composite-row__control input,
+.fdg-composite-row__control select {
+  width: 100%;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+/* List-of-items composites (markers, edges) — entries and add controls. */
+.fdg-composite__entry {
+  margin-top: var(--fdg-space-1);
+  padding-top: var(--fdg-space-1);
+}
+
+.fdg-composite__entry-header {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-1);
+  font-size: var(--fdg-fs-sm);
+  font-weight: 600;
+  color: var(--fdg-color-text-muted);
+  margin-bottom: var(--fdg-space-1);
+}
+
+.fdg-composite__entry-header > span {
+  flex: 1 1 auto;
+}
+
+/* Drag handle for reorderable composite entries (e.g. the Path edge list).
+ * More specific than the `> span` rule above so it stays compact (not grown)
+ * and shows a grab cursor. */
+.fdg-composite__entry-header > .fdg-dnd-handle {
+  flex: 0 0 auto;
+  cursor: grab;
+  color: var(--fdg-color-text-muted);
+  user-select: none;
+}
+
+.fdg-composite__add,
+.fdg-composite__add-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-1);
+  margin-bottom: var(--fdg-space-1);
+  /* Allow the inner select (which can list long ids) to shrink. */
+  min-width: 0;
+}
+
+.fdg-composite__add-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fdg-composite__add {
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font-size: var(--fdg-fs-sm);
+  background: var(--fdg-color-surface-2);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+
+.fdg-composite__btn {
+  flex: 0 0 auto;
+  padding: 0 var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+  line-height: 1.6;
+}
+
+.fdg-composite__btn:hover {
+  background: var(--fdg-color-hover);
+}
+
+/* ---- View options ----------------------------------------------------- */
+/* Grouped blocks inside the View section. Each group has a small caption
+ * (the title) above its rows; rows themselves reuse `.fdg-prop-row`. */
+.fdg-view-options__group {
+  margin-bottom: var(--fdg-space-3);
+}
+
+/* Number inputs inside the view options block. The Properties panel's
+ * generic input rule keys on `.fdg-prop-row__control input` — we use
+ * `.fdg-prop-row` rows here without a control wrapper, so a separate rule
+ * is needed. */
+#fdg-view-options input[type="number"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+/* Checkboxes and radios should NOT inherit the 100% width of generic inputs —
+ * leave them at the browser default size. */
+#fdg-view-options input[type="checkbox"],
+#fdg-view-options input[type="radio"] {
+  width: auto;
+}
+
+/* Page-size <select>, styled like the number inputs above. */
+#fdg-view-options select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  font: inherit;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+}
+
+/* Custom page size: two stacked-label number fields side by side. */
+.fdg-view-options__page-custom {
+  display: flex;
+  gap: var(--fdg-space-2);
+  margin-top: var(--fdg-space-1);
+}
+.fdg-view-options__page-field {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-text-muted);
+}
+
+.fdg-view-options__group-title {
+  font-size: var(--fdg-fs-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fdg-color-text-muted);
+  margin-bottom: var(--fdg-space-1);
+}
+
+/* Radio group: one option per row, stacked vertically. */
+.fdg-view-options__radio {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fdg-space-1);
+}
+
+.fdg-view-options__radio-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  font-size: var(--fdg-fs-sm);
+  cursor: pointer;
+}
+
+/* Inline "checkbox then label" row used by every boolean control. The
+ * checkbox stays at its natural size and the label flexes to take the
+ * remaining width. The whole row is a <label> so clicking anywhere on
+ * the text toggles the checkbox. */
+.fdg-view-options__check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  margin-top: var(--fdg-space-1);
+  margin-bottom: var(--fdg-space-1);
+  font-size: var(--fdg-fs-sm);
+  cursor: pointer;
+}
+
+.fdg-view-options__check-row span {
+  flex: 1 1 auto;
+}
+
+.fdg-view-options__check-row input[type="checkbox"] {
+  display: inline-block;
+  width: unset;
+  height: unset;
+}
+
+/* ---- Layer list ------------------------------------------------------- */
+.fdg-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fdg-layer {
+  display: flex;
+  align-items: center;
+  gap: var(--fdg-space-2);
+  padding: var(--fdg-space-1) var(--fdg-space-2);
+  border-radius: var(--fdg-radius-sm);
+  font-size: var(--fdg-fs-sm);
+  cursor: grab;
+}
+
+.fdg-layer:hover {
+  background: var(--fdg-color-hover);
+}
+
+.fdg-layer[aria-selected="true"] {
+  background: var(--fdg-color-accent-soft);
+}
+
+/* ---- Drag-to-reorder feedback (shared: layers list + path edge list) ---- *
+ * Generic classes toggled by makeListReorderable (ui/dnd-reorder.ts): the row
+ * being dragged dims; the row the drop would land before/after shows an accent
+ * line on the matching edge. */
+.dnd-dragging {
+  opacity: 0.4;
+}
+.dnd-over-before {
+  box-shadow: inset 0 2px 0 0 var(--fdg-color-accent);
+}
+.dnd-over-after {
+  box-shadow: inset 0 -2px 0 0 var(--fdg-color-accent);
+}
+
+.fdg-layer__visibility {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--fdg-color-text-muted);
+}
+
+/* Small pill that names the object's type (node/edge/text/path). */
+.fdg-layer__tag {
+  flex: 0 0 auto;
+  padding: 0 var(--fdg-space-1);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fdg-color-text-muted);
+  background: var(--fdg-color-surface-2);
+  border-radius: var(--fdg-radius-sm);
+}
+
+.fdg-layer__name {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Visibility toggle (the eye). Muted by default; full color on hover. */
+.fdg-layer__eye {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: var(--fdg-radius-sm);
+  color: var(--fdg-color-text-muted);
+  cursor: pointer;
+}
+.fdg-layer__eye:hover {
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-hover);
+}
+.fdg-layer__eye svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Hidden object: the row stays manageable but reads as inactive. The eye
+ * keeps full opacity so the affordance to un-hide stays obvious. */
+.fdg-layer--hidden .fdg-layer__tag,
+.fdg-layer--hidden .fdg-layer__name {
+  opacity: 0.45;
+}

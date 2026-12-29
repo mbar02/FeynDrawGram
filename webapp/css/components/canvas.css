@@ -1,0 +1,47 @@
+/* =============================================================================
+ * components/canvas.css — Central drawing area
+ * -----------------------------------------------------------------------------
+ * The canvas is the <svg> drawing surface. It FILLS the whole area left free
+ * by the bars (the grid 1fr row).
+ *
+ * The reference grid is NOT drawn here anymore — it now lives as an SVG
+ * <pattern> inside #fdg-scene (see ts/ui/canvas-grid.ts) so it pans and
+ * zooms together with the rest of the scene. This file only sets the
+ * canvas background color.
+ *
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * ========================================================================== */
+
+.fdg-canvas {
+  grid-area: canvas;
+  overflow: hidden;
+  background: var(--fdg-color-canvas);
+}
+
+/* The drawing SVG fills the entire canvas area. */
+.fdg-canvas__svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* The view is driven by the SVG viewBox; it scales to fit the area. */
+}
+
+/* Selected scene objects render at half opacity so the user can see what
+ * is selected. The class is toggled by the renderer on each repaint. */
+.fdg-selected {
+  opacity: 0.5;
+}
+
+/* Transient highlight (half alpha) of an edge while its row is hovered in the
+ * Path edge-list editor. Toggled directly on the element by the panel's
+ * `highlightEdge` callback (not the renderer), so it survives between repaints
+ * during a hover. Same dimming as selection — it just marks "this is the one". */
+.fdg-highlight {
+  opacity: 0.5;
+}
+
+.fdg-canvas__svg[page-preview="false"] #fdg-pageRect {
+  display: none;
+}
