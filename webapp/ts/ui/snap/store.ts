@@ -22,9 +22,8 @@
  * Removing an object drops every point/line that depends on it; an update is
  * remove + re-add. So the set of intersection points is always exactly "every
  * pairwise crossing of the current lines" — computed once per geometry change
- * instead of once per pointer move, and no longer limited to curves that
- * happen to pass within the snap radius (the old engine's blind spot for
- * bezier/ellipse crossings).
+ * instead of once per pointer move, and not limited to the curves that pass
+ * within the snap radius.
  *
  * Only view-option-enabled targets enter the store (targetsForObject filters by
  * `view.objectSnap`); when those flags change the store fully rebuilds. Pan /
@@ -33,6 +32,10 @@
  * Scale: store maintenance is O(L) intersections per line change and the
  * pairwise rebuild is O(L²) — trivially fine for the tens of curves a diagram
  * holds. The per-pointer-move query (engine.ts) just scans the two lists.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";
@@ -41,7 +44,6 @@ import type {
   SceneEvent,
   SceneObject,
 } from "../../generated/wasm/engine.js";
-import { mapsToObjects } from "../svg-renderer.js";
 import type { ViewState, ViewStateData } from "../view-state.js";
 import { intersectAll } from "./intersect.js";
 import { targetsForObject } from "./targets.js";
@@ -83,11 +85,8 @@ export class SnapStore {
   ) {
     this.flagsKey = serializeFlags(viewState.get());
 
-    // Scene events keep the store incremental. serde-wasm-bindgen emits the
-    // event struct as a JS Map; normalize before reading fields.
-    scene.subscribe((raw: unknown) => {
-      this.onSceneEvent(mapsToObjects(raw) as SceneEvent);
-    });
+    // Scene events keep the store incremental.
+    scene.subscribe((e: SceneEvent) => this.onSceneEvent(e));
 
     // ViewState fires on every pan/zoom too — only the objectSnap flags
     // matter here, so compare a serialized key and rebuild on real changes.
@@ -131,16 +130,13 @@ export class SnapStore {
   private rebuild(): void {
     this.points = [];
     this.lines = [];
-    const objects = (Array.from(this.scene.listObjects()) as unknown[]).map(
-      (o) => mapsToObjects(o) as SceneObject,
-    );
-    for (const obj of objects) this.addObject(obj);
+    for (const obj of this.scene.listObjects()) this.addObject(obj);
   }
 
   private addObjectById(id: string): void {
-    const raw = this.scene.getObject(id);
-    if (raw == null) return; // e.g. an `updated` for an object that just died
-    this.addObject(mapsToObjects(raw) as SceneObject);
+    const obj = this.scene.getObject(id);
+    // Missing for e.g. an `updated` about an object that just died.
+    if (obj) this.addObject(obj);
   }
 
   /** Adds an object's contributions (filtered by the view's objectSnap). */

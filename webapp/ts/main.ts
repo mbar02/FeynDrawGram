@@ -15,22 +15,31 @@
  *
  * The Scene (model + selection + domain logic) lives in WASM; this file is the
  * shell that talks to it through WasmSelectionModel.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model)
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Point } from "./core/geometry.js";
 import { queryShell } from "./ui/shell.js";
 import { ThemeController } from "./ui/theme.js";
+import { EditorModeController } from "./ui/editor-mode.js";
 import { MenuBar } from "./ui/menubar.js";
-import { buildActions, type ViewActions } from "./ui/actions.js";
+import {
+  buildActions,
+  hasUnsavedWork,
+  type ViewActions,
+} from "./ui/actions.js";
 import { Toolbar, toolLabel } from "./ui/toolbar.js";
 import { SidePanel } from "./ui/sidepanel.js";
 import { StatusBar } from "./ui/statusbar.js";
 import { PropertyPanel } from "./ui/propertypanel.js";
 import { WasmSelectionModel } from "./ui/wasm-selection.js";
-import { mapsToObjects } from "./ui/svg-renderer.js";
 import { LayersPanel } from "./ui/layers-panel.js";
 import { SidePanelLayout } from "./ui/sidepanel-layout.js";
+import { clientToScene } from "./ui/svg.js";
 import { SvgRenderer } from "./ui/svg-renderer.js";
+import { onMathjaxUpdate } from "./ui/mathjax.js";
 import { CanvasInput } from "./ui/canvas-input.js";
 import { SnapStore, SnapContext } from "./ui/snap/index.js";
 import { CanvasViewport } from "./ui/canvas-viewport.js";
@@ -53,26 +62,6 @@ import initEngine, { Scene } from "./generated/wasm/engine.js";
  *  multiplicative inverses, so a + followed by a − lands back where it was. */
 const ZOOM_MENU_STEP = 1.1;
 
-/**
- * Converts mouse coordinates (screen px) into SCENE coordinates by inverting
- * the scene group's screen CTM. This includes the viewport pan+zoom, so the
- * resulting Point is what tools and the statusbar talk in.
- */
-function clientToScenePoint(
-  svg: SVGSVGElement,
-  sceneGroup: SVGGElement,
-  clientX: number,
-  clientY: number,
-): Point {
-  const ctm = sceneGroup.getScreenCTM();
-  if (!ctm) return { x: 0, y: 0 };
-  const pt = svg.createSVGPoint();
-  pt.x = clientX;
-  pt.y = clientY;
-  const local = pt.matrixTransform(ctm.inverse());
-  return { x: local.x, y: local.y };
-}
-
 async function bootstrap(): Promise<void> {
   // The wasm-pack shim (target: web) needs the URL to the .wasm binary. The
   // shim is co-located with engine_bg.wasm under ts/generated/wasm/ during dev
@@ -89,6 +78,7 @@ async function bootstrap(): Promise<void> {
 
   // --- Components -------------------------------------------------------
   const theme = new ThemeController();
+  const editorMode = new EditorModeController(refs.modeSwitch);
   const statusBar = new StatusBar(refs.status);
   // Viewport commands for the menu actions (View menu + File ▸ New/Open view
   // reset). The viewport is constructed further down, so the action map gets
@@ -123,7 +113,7 @@ async function bootstrap(): Promise<void> {
       openAbout();
     }
   });
-  const sidePanel = new SidePanel(refs.app, refs.sidepanel, refs.panelToggle);
+  const sidePanel = new SidePanel(refs.app, refs.panelToggle);
 
   // Align the menu's theme tick with the actually-active theme. This matters
   // when the theme was restored from localStorage and differs from the default,
@@ -131,14 +121,12 @@ async function bootstrap(): Promise<void> {
   menuBar.setRadioByValue("theme", theme.current);
   theme.onChange((mode) => menuBar.setRadioByValue("theme", mode));
 
-  // Property panel driven by the WASM-backed selection model. The panel needs
-  // a small "context" to ask the scene for things outside the selection (today
-  // only: the ids of all edges, used by the EdgesEditor for path.edges).
+  // Property panel driven by the WASM-backed selection model.
   const selection = new WasmSelectionModel(scene);
 
   // The "to-be-created object" configuration, shared by the property panel
   // (creation mode) and the creator tools (commit + live preview). TS-only,
-  // session lifetime — replaces the old per-tool active-preset store.
+  // session lifetime.
   const draft = new CreationDraft();
 
   // Transient half-alpha highlight of an object on canvas (hover affordance,
@@ -155,22 +143,35 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const propertyPanel = new PropertyPanel(refs.properties, selection, draft, {
-    availableEdgeIds: () => {
-      const all = Array.from(scene.listObjects()) as unknown[];
-      const ids: string[] = [];
-      for (const raw of all) {
-        const obj = mapsToObjects(raw) as { type: string; id: string };
-        if (obj.type === "edge") ids.push(obj.id);
-      }
-      return ids;
+  const propertyPanel = new PropertyPanel(
+    refs.propertiesTitle,
+    refs.properties,
+    selection,
+    draft,
+    {
+      editorMode: () => editorMode.current,
+      // toolbar is constructed below; the closure only runs on a preset pick.
+      activateTool: (type) => toolbar.setActive(type),
+      availableEdgeIds: () =>
+        scene
+          .listObjects()
+          .filter((o) => o.type === "edge")
+          .map((o) => o.id),
+      highlightEdge: highlightObject,
     },
-    highlightEdge: highlightObject,
-  });
+  );
+  // Values and selection also change outside the panel (undo/redo, handle
+  // drags, delete): follow the scene so the panel never shows stale values.
+  scene.subscribe(propertyPanel.refresh);
 
   // Renderer subscribes to the scene's events AND to selection changes, so
   // selected objects get the .fdg-selected class on every repaint.
   const renderer = new SvgRenderer(scene, refs.sceneGroup, selection);
+
+  // MathJax loads independently of this module, and fetches fonts and extensions
+  // on demand. A `mathJax`-mode label drawn before what it needs has arrived
+  // shows fallback text: repaint on every arrival so it typesets properly.
+  onMathjaxUpdate(() => renderer.repaint());
 
   // Reference grid drawn inside its OWN group (#fdg-grid), parallel to and
   // outside #fdg-scene. Keeping it out of the renderer's repaint scope means
@@ -178,17 +179,24 @@ async function bootstrap(): Promise<void> {
   // already includes #fdg-grid in its transform list (above), so the grid
   // shares pan+zoom with the scene. A ResizeObserver on the SVG keeps the
   // covered visible-rect up to date on any canvas size change.
-  const grid = new CanvasGrid(refs.svg, refs.gridGroup, viewState);
-  void grid;
+  new CanvasGrid(refs.svg, refs.gridGroup, viewState);
+
+  // Double click on an object, on the canvas or in the Layers list: bring its
+  // properties into view, whatever the user had hidden.
+  const editSelection = (): void => {
+    sidePanel.setOpen(true);
+    panelLayout.expand(refs.propertiesSection);
+    propertyPanel.showDetails();
+  };
 
   // Layers panel: live list of scene objects, click-to-select.
-  const layersPanel = new LayersPanel(
+  new LayersPanel(
     refs.layers,
     scene,
     selection,
     highlightObject,
+    editSelection,
   );
-  void layersPanel;
 
   // Three-section sidebar: View Options | Properties | Layers, managed as one
   // collapsible/resizable accordion (SidePanelLayout). Headers toggle collapse;
@@ -200,19 +208,26 @@ async function bootstrap(): Promise<void> {
     [refs.splitterView, refs.splitter],
     [2, 3, 2],
   );
-  void panelLayout;
 
   // View options (grid + snap settings) sit in the top section.
-  const viewOptionsPanel = new ViewOptionsPanel(refs.viewOptions, viewState);
-  void viewOptionsPanel;
+  new ViewOptionsPanel(refs.viewOptions, viewState);
+
+  // Quick mode has no view options, and draws with the presets only: it starts
+  // from their default look, not from what was set in advanced mode.
+  const applyEditorMode = (): void => {
+    const quick = editorMode.current === "quick";
+    panelLayout.setShown(refs.viewOptionsSection, !quick);
+    if (quick) draft.reset();
+    propertyPanel.refresh();
+  };
+  applyEditorMode();
+  editorMode.onChange(applyEditorMode);
 
   // Canvas viewport: pan + zoom, writes to ViewState and applies the resulting
   // transform to the grid + scene + ghost groups so all three stay aligned.
   // Constructed BEFORE CanvasInput so pointer events on the SVG see the
-  // viewport's listeners first (the viewport claims middle-button and
-  // space+drag; everything else falls through to the active tool because
-  // the SVG dispatches to both listeners in registration order and tools
-  // only react to button 0 without space).
+  // viewport's listeners first. Both receive every event: the viewport reacts
+  // to the middle button, the tools to the left one.
   const viewport = new CanvasViewport(
     refs.svg,
     [refs.gridGroup, refs.sceneGroup, refs.handlesGroup, refs.ghostGroup],
@@ -242,7 +257,6 @@ async function bootstrap(): Promise<void> {
   viewActions.zoomIn = () => viewport.zoomBy(ZOOM_MENU_STEP, refs.sidepanel);
   viewActions.zoomOut = () =>
     viewport.zoomBy(1 / ZOOM_MENU_STEP, refs.sidepanel);
-  void viewport;
 
   // Persistent snap-target store: subscribes to the scene's events and the
   // view-option flags, and keeps every snap point/line (incl. all line×line
@@ -259,6 +273,7 @@ async function bootstrap(): Promise<void> {
   const canvasInput = new CanvasInput(
     refs.svg,
     scene,
+    selection,
     refs.ghostGroup,
     refs.sceneGroup,
     viewState,
@@ -286,12 +301,13 @@ async function bootstrap(): Promise<void> {
       snapStore,
       viewState,
       handleOverlay,
+      editSelection,
     ),
   );
   canvasInput.register(new PanTool(refs.svg, viewState));
   canvasInput.register(new NodeTool(scene, refs.svg, refs.ghostGroup, draft));
   canvasInput.register(new EdgeTool(scene, refs.svg, refs.ghostGroup, draft));
-  canvasInput.register(new TextTool(scene));
+  canvasInput.register(new TextTool(scene, () => editorMode.newTextMode));
   canvasInput.register(new PathTool(scene, refs.ghostGroup));
 
   const toolbar = new Toolbar(refs.toolbar, (tool) => {
@@ -309,7 +325,7 @@ async function bootstrap(): Promise<void> {
         if (sel.some((o) => o.type !== "edge")) {
           void showError(
             "The selection contains objects that aren't lines. Select only " +
-              "edges (lines) to use them as the polyline's fill border.",
+              "edges (lines) to use them as the path's border.",
           );
         } else {
           // buildPathFromSelectedEdges inserts the path just below its lowest
@@ -337,42 +353,24 @@ async function bootstrap(): Promise<void> {
   canvasInput.setActive(toolbar.activeTool);
   propertyPanel.setTool(toolbar.activeTool);
 
-  // Keep references alive/available without "unused" warnings.
-  void menuBar;
-  void sidePanel;
-  void propertyPanel;
-  void renderer;
-  void canvasInput;
-
   // --- Initial status bar state ----------------------------------------
   statusBar.setTool(toolLabel(toolbar.activeTool));
   // Zoom is wired to ViewState below; no static initial value here.
 
   // --- Mouse tracking over the canvas ----------------------------------
   refs.svg.addEventListener("mousemove", (ev: MouseEvent) => {
-    const p = clientToScenePoint(
-      refs.svg,
-      refs.sceneGroup,
-      ev.clientX,
-      ev.clientY,
-    );
-    statusBar.setCoords(p);
+    statusBar.setCoords(clientToScene(refs.sceneGroup, ev.clientX, ev.clientY));
   });
 
   // Reflect the live zoom in the statusbar.
   statusBar.setZoom(viewState.get().zoom);
   viewState.subscribe((s) => statusBar.setZoom(s.zoom));
 
-  // Expose the scene and selection on window for manual experimentation in the
-  // console (e.g. fdgScene.createNode({x:100,y:100})).
-  (window as unknown as {
-    fdgScene?: Scene;
-    fdgSelection?: WasmSelectionModel;
-  }).fdgScene = scene;
-  (window as unknown as {
-    fdgScene?: Scene;
-    fdgSelection?: WasmSelectionModel;
-  }).fdgSelection = selection;
+  // Debug build only: the scene and selection on window, for the console and the
+  // tests (e.g. fdgScene.listObjects()).
+  if (!import.meta.release) {
+    Object.assign(window, { fdgScene: scene, fdgSelection: selection });
+  }
 
   // Guard against accidentally closing the tab and losing unsaved work (there
   // is no auto-save yet). When the document has anything to lose — objects on
@@ -380,18 +378,14 @@ async function bootstrap(): Promise<void> {
   // "Leave site? Changes you made may not be saved" confirmation, which blocks
   // the close until the user confirms. An empty, untouched page closes freely.
   window.addEventListener("beforeunload", (ev: BeforeUnloadEvent) => {
-    const hasWork =
-      scene.canUndo() ||
-      scene.canRedo() ||
-      Array.from(scene.listObjects()).length > 0;
-    if (!hasWork) return;
+    if (!hasUnsavedWork(scene)) return;
     ev.preventDefault();
     // Legacy requirement: setting returnValue is what actually triggers the
     // prompt in several browsers. The text is ignored — they show their own.
     ev.returnValue = "";
   });
 
-  console.info("[FeynDrawGram] UI initialized.");
+  if (!import.meta.release) console.info("[FeynDrawGram] UI initialized.");
 }
 
 // Start once the DOM is ready.

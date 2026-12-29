@@ -3,6 +3,10 @@
  * -----------------------------------------------------------------------------
  * One styling for every modal: error/info messages, the text input/edit prompt,
  * and the About box. Sits above everything via the --fdg-z-modal token.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 .fdg-modal-backdrop {
@@ -69,7 +73,7 @@
   border-radius: 2px;
 }
 
-/* "How to include" help body: stacked paragraphs + a code block, spaced. */
+/* Body made of stacked blocks, spaced ("How to include" help, About). */
 .fdg-modal__help {
   display: flex;
   flex-direction: column;

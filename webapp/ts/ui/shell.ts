@@ -5,6 +5,10 @@
  * elements, so if an id changes in index.html we only update it here. The
  * function throws an explicit error if an expected node is missing: failing
  * early beats propagating `null` everywhere.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /** Looks up an element by id, failing explicitly if absent. */
@@ -24,6 +28,8 @@ export interface ShellRefs {
   menubarItems: HTMLElement;
   menuLayer: HTMLElement;
   toolbar: HTMLElement;
+  /** The quick / advanced switch, on the toolbar. */
+  modeSwitch: HTMLElement;
   canvas: HTMLElement;
   svg: SVGSVGElement;
   /** Bottom-most group inside the canvas SVG; owned by CanvasGrid. */
@@ -40,6 +46,8 @@ export interface ShellRefs {
   viewOptions: HTMLElement;
   /** Wrapper <section> for the Properties block (resized by the splitter). */
   propertiesSection: HTMLElement;
+  /** Title in the Properties header ("Presets" while they are shown). */
+  propertiesTitle: HTMLElement;
   properties: HTMLElement;
   /** Wrapper <section> for the Layers block (resized by the splitter). */
   layersSection: HTMLElement;
@@ -64,6 +72,7 @@ export function queryShell(): ShellRefs {
     menubarItems: byId("fdg-menubar-items"),
     menuLayer: byId("fdg-menu-layer"),
     toolbar: byId("fdg-toolbar"),
+    modeSwitch: byId("fdg-mode-switch"),
     canvas: byId("fdg-canvas"),
     svg: byId<HTMLElement>("fdg-svg") as unknown as SVGSVGElement,
     gridGroup: byId<HTMLElement>("fdg-grid") as unknown as SVGGElement,
@@ -74,6 +83,7 @@ export function queryShell(): ShellRefs {
     viewOptionsSection: byId("fdg-view-options-section"),
     viewOptions: byId("fdg-view-options"),
     propertiesSection: byId("fdg-properties-section"),
+    propertiesTitle: byId("fdg-properties-title"),
     properties: byId("fdg-properties"),
     layersSection: byId("fdg-layers-section"),
     layers: byId("fdg-layers"),

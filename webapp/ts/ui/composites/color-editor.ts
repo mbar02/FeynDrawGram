@@ -18,14 +18,16 @@
  *                                    (pointer release);
  *   - RGBA / CMYKA text fields      → commit on `change` (Enter or blur), never
  *                                    per-keystroke.
+ * The alpha slider changes only the alpha, the eyedropper only the RGB; the
+ * other controls set the whole color.
  * A commit fires `onChange`, which the panel forwards to the engine; that
  * triggers a full panel re-paint, so the popover closes after each commit (it
  * is reopened for the next adjustment). The popover is positioned `fixed` and
  * appended to <body> so the panel's `overflow: hidden` can't clip it.
  *
- * The public surface is unchanged (`CompositeEditor<Color>`), so every existing
- * call site (StrokeEditor, FillingEditor, PatternEditor, and the panel's flat
- * "color" field) keeps working without modification.
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Color } from "../../core/color.js";
@@ -38,8 +40,8 @@ import {
   toHex,
   toRgbaString,
 } from "../../core/color.js";
-import type { CompositeEditor } from "./types.js";
 import { ICON_SVG } from "../../generated/icons.gen.js";
+import type { Change } from "./composite-editor.js";
 
 /* The EyeDropper API isn't reliably present in the TS DOM lib across versions,
  * so we read it off the global through an unknown cast — no global
@@ -53,13 +55,14 @@ function getEyeDropperCtor(): EyeDropperCtor | undefined {
   return (globalThis as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper;
 }
 
-/** Builds a fresh ColorEditor seeded with `initial`. */
-export function createColorEditor(initial: Color): CompositeEditor<Color> {
+export function createColorEditor(
+  initial: Color,
+  onChange: (change: Change<Color>) => void,
+): HTMLElement {
   const wrap = document.createElement("span");
   wrap.className = "fdg-color-control";
 
   let draft: Color = { ...initial };
-  let listener: ((v: Color) => void) | null = null;
 
   // Popover + the document-level listeners that dismiss it. Held so we can
   // tear them all down in one place (closePopover).
@@ -68,7 +71,7 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
   let onDocKey: ((e: KeyboardEvent) => void) | null = null;
 
   // Live references to the popover's editable fields, so a change from one
-  // input (or an external setValue) keeps the others in sync.
+  // input keeps the others in sync.
   let alphaInput: HTMLInputElement | null = null;
   let rgbaInput: HTMLInputElement | null = null;
   let cmykaInput: HTMLInputElement | null = null;
@@ -93,19 +96,13 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
 
   /* ---- Draft mutation + commit ------------------------------------------ */
 
-  /** Updates the draft, repaints swatch + fields; optionally commits. */
-  function setDraft(c: Color, commit: boolean): void {
-    draft = { ...c };
+  /** Applies a change to the draft and commits it. Closes the popover first:
+   *  the commit rebuilds the panel, this editor included. */
+  function commit(change: Change<Color>): void {
+    draft = change(draft);
     paintSwatch();
-    syncFields();
-    if (commit) fireCommit();
-  }
-
-  /** Commits the draft to the listener. Closes the popover first (the listener
-   *  triggers a panel re-paint that rebuilds this editor). */
-  function fireCommit(): void {
     closePopover();
-    if (listener) listener({ ...draft });
+    onChange(change);
   }
 
   /** Pushes the current draft into the popover's input values (no commit). */
@@ -191,7 +188,7 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
       b.className = "fdg-color-palette__sw";
       b.style.setProperty("--swatch-color", toCss(c));
       b.title = toHex(c);
-      b.addEventListener("click", () => setDraft({ ...c }, true));
+      b.addEventListener("click", () => commit(() => ({ ...c })));
       grid.appendChild(b);
     }
     return grid;
@@ -213,8 +210,8 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
       if (cmykaInput) cmykaInput.value = formatCmyka(draft);
     });
     alpha.addEventListener("change", () => {
-      draft = { ...draft, a: Number(alpha.value) };
-      fireCommit();
+      const a = Number(alpha.value);
+      commit((color) => ({ ...color, a }));
     });
     alphaInput = alpha;
     row.appendChild(alpha);
@@ -231,7 +228,7 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
     input.addEventListener("change", () => {
       const parsed =
         kind === "rgba" ? parseColor(input.value) : parseCmyka(input.value);
-      if (parsed) setDraft(parsed, true);
+      if (parsed) commit(() => ({ ...parsed }));
       else syncFields(); // reject: restore the last valid value
     });
     if (kind === "rgba") rgbaInput = input;
@@ -260,7 +257,7 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
         .then((res) => {
           const c = parseColor(res.sRGBHex);
           // Keep the current alpha — EyeDropper reports opaque sRGB only.
-          if (c) setDraft({ ...c, a: draft.a }, true);
+          if (c) commit(({ a }) => ({ ...c, a }));
         })
         .catch(() => {
           /* user aborted the pick — leave the draft untouched */
@@ -269,18 +266,7 @@ export function createColorEditor(initial: Color): CompositeEditor<Color> {
     return btn;
   }
 
-  return {
-    element: wrap,
-    getValue: () => ({ ...draft }),
-    setValue(v) {
-      draft = { ...v };
-      paintSwatch();
-      syncFields();
-    },
-    onChange(handler) {
-      listener = handler;
-    },
-  };
+  return wrap;
 }
 
 /** A small labeled row used inside the popover. */

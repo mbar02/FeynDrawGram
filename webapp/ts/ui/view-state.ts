@@ -25,6 +25,10 @@
  * converts it to scene units once per call by dividing by zoom, so the snap
  * "feel" is constant across zoom levels — and zooming in to snap more precisely
  * just works.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../core/geometry.js";
@@ -53,7 +57,7 @@ export const PAGE_PRESETS: Record<
 /**
  * Independent toggles for scene-derived snap targets. Each flag enables a
  * specific category of target contributed by scene objects. Categories listed
- * here MUST match the dispatch in snap-targets.ts.
+ * here MUST match the dispatch in snap/targets.ts.
  */
 export interface ObjectSnapFlags {
   /** Center point of every Node. */
@@ -73,7 +77,7 @@ export interface ObjectSnapFlags {
    *  from edgeMidpoints (which is the chord midpoint): you can have both
    *  on at the same time, they're two different snap targets. */
   arcCenters: boolean;
-  /** Sampled points along the actual edge curve. Deferred — placeholder. */
+  /** Any point along the actual edge curve. */
   edgePointsOnCurve: boolean;
   /** Center of every inline marker. */
   markerCenters: boolean;
@@ -143,11 +147,9 @@ export const ZOOM_MAX = 20;
  *  browser's app data instead). */
 const STORAGE_KEY = "fdg.viewState.v2.0.0";
 
-/** Default page size (A4), in points. The live size lives in ViewState
- *  (pageWidth / pageHeight); these are the initial values. */
+/** Default page width (A4), in points. The live size lives in ViewState
+ *  (pageWidth / pageHeight). */
 export const PAGE_WIDTH = PAGE_PRESETS.a4.w;
-/** Default page height (A4), in points (see PAGE_WIDTH). */
-export const PAGE_HEIGHT = PAGE_PRESETS.a4.h;
 
 /** Initial state used on first load (or when stored state is unreadable). */
 const DEFAULTS: ViewStateData = {

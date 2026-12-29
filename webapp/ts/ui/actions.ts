@@ -7,6 +7,10 @@
  *   - every action key used in the menus has a handler;
  *   - there are no handlers for keys that no menu uses.
  * This removes the "stringly-typed, missing at runtime" failure mode.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { ActionKey } from "../core/menus.js";
@@ -14,15 +18,20 @@ import type { ThemeController } from "./theme.js";
 import type { ThemeMode } from "../types.js";
 import type { Scene, SceneObject } from "../generated/wasm/engine.js";
 import { APP_VERSION } from "../core/version.js";
-import { openModal, showMessage, showError } from "./dialog.js";
+import { checkboxInput } from "./composites/controls.js";
+import { openModal, promptDpi, showMessage, showError } from "./dialog.js";
 import { convertV1, looksLikeV1 } from "./import-v1.js";
 import { copySelection, cutSelection, preparePaste } from "./clipboard.js";
+import { StoredChoice } from "./stored-choice.js";
 import {
   diagramHasPatternFills,
+  diagramIsEmpty,
   exportJson,
   exportPdf,
   exportPng,
   exportSvg,
+  exportTex,
+  exportTfdg,
 } from "./export.js";
 
 /** A menu action handler. `value` is the optional payload from the entry. */
@@ -79,7 +88,7 @@ export function buildActions(deps: ActionDeps): ActionMap {
       void runOpen(deps);
     },
     "file.save": () => {
-      exportJson(deps.scene)
+      exportJson(deps.scene);
     },
     "edit.undo": () => {
       deps.scene.undo();
@@ -101,75 +110,23 @@ export function buildActions(deps: ActionDeps): ActionMap {
       const objects = preparePaste();
       if (objects.length > 0) deps.startPaste(objects);
     },
-    // TikZ/CeTZ are NOT direct code exports: each opens a help window
-    // explaining how to include the exported figure in that language.
+    // Typst export: the scene as a `.tfdg` file (project JSON + each mathJax
+    // label's rendered SVG), imported by the Typst package with
+    // `#feyndrawgram(json("diagram.tfdg"))`. Sibling of the LaTeX export below.
     "export.cetz": () => {
-      void showMessage(
-        "Use in Typst",
-        msgNode(
-          "fdg-modal__help",
-          [
-            'text',
-"Exporting CeTZ code is extremely inefficient, as it would require sampling "+
-"many curves, resulting in unreadable code that is difficult to modify by "+
-"hand."
-          ],[
-            'text',
-"A package to quickly handle importing into Typst will be available soon. For "+
-"now, we suggest exporting to SVG and importing the image using:"
-          ],
-          [
-            'code',
-            '#image("diagram.svg", width: 50%)'
-          ],
-          [
-            'text',
-"SVG keeps the figure vector (crisp at any size); PNG is a raster fallback."
-          ]
-        ),
-      );
+      if (!exportTfdg(deps.scene)) void showError(EMPTY_DIAGRAM);
     },
+    // LaTeX export: the scene in the FeynDrawGram command format, rendered by
+    // the tex/ package (one \fdgnode/\fdgedge/… per object — compact,
+    // hand-editable, no curve sampling).
     "export.tikz": () => {
-      void showMessage(
-        "Use in LaTeX",
-        msgNode(
-          "fdg-modal__help",
-          [
-            'text',
-"Exporting TikZ code is extremely inefficient, as it would require sampling "+
-"many curves, resulting in unreadable code that is difficult to modify by "+
-"hand."
-          ],[
-            'text',
-"A package to quickly handle importing into LaTeX will be available soon. For "+
-"now, we suggest exporting to SVG and importing the image importing the package"
-          ],
-          [
-            'code',
-            '\\usepackage{svg}'
-          ],
-          [
-            'text',
-"into the preamble, and using:"
-          ],
-          [
-            'code',
-            '\\includesvg[width=0.5\\textwidth]{diagram}'
-          ],
-          [
-            'text',
-"SVG keeps the figure vector (crisp at any size); PNG is a raster fallback."
-          ]
-        ),
-      );
+      void runTexExport(deps);
     },
     "export.svg": () => {
       if (!exportSvg(deps.sceneGroup)) void showError(EMPTY_DIAGRAM);
     },
     "export.png": () => {
-      void exportPng(deps.sceneGroup).then((ok) => {
-        if (!ok) void showError(EMPTY_DIAGRAM);
-      });
+      void runPngExport(deps);
     },
     "export.pdf": () => {
       void runPdfExport(deps);
@@ -179,32 +136,7 @@ export function buildActions(deps: ActionDeps): ActionMap {
       window.open("./docs/manual.pdf", "_blank", "noopener");
     },
     "help.about": () => {
-      void showMessage(
-        `About FeynDrawGram (v. ${APP_VERSION})`,
-        msgNode(
-          "",
-          [
-            'text',
-"Modern web app for creating LaTeX and Typst code from Feynman diagrams."
-          ],[
-            'text',
-"We would like to thank the following for their feedback, beta testing of the "+
-"app, and suggestions: "+
-"Leonardo Coscia, Luca Cremonesi, Edoardo Loiero, Luca Milanese"
-          ],[
-            'text',
-"If you spot a bug or want to propose an improvement, please feel free to "+
-"open an issue on "+
-"#href(\"https://github.com/mbar02/FeynDrawGram/issues\",\"GitHub\")."
-          ],[
-            'text',
-"By #href(\"https://mbarbieri.it\",\"Martino Barbieri\") "+
-"and Luigi de Gennaro"
-          ],[
-            'text',
-"#href(\"./LICENSE\",\"License\")"
-          ]
-      ));
+      void showMessage(`About FeynDrawGram (v. ${APP_VERSION})`, aboutBody());
     },
     "settings.setTheme": (value) => {
       if (value === "light" || value === "dark" || value === "system") {
@@ -229,42 +161,151 @@ export function buildActions(deps: ActionDeps): ActionMap {
   };
 }
 
+/** Paragraphs of Help ▸ About, in the syntax of `paragraph`. */
+const ABOUT_TEXT = [
+  "Modern web app for creating LaTeX and Typst code from Feynman diagrams.",
+  "We would like to thank the following for their feedback, beta testing of " +
+    "the app, and suggestions: " +
+    '#href("https://paolacappellazzi.github.io/index.html",' +
+    '"Paola Cappellazzi"), ' +
+    "Leonardo Coscia, Luca Cremonesi, Edoardo Loiero, Luca Milanese",
+  "If you spot a bug or want to propose an improvement, please feel free to " +
+    "open an issue on " +
+    '#href("https://github.com/mbar02/FeynDrawGram/issues","GitHub").',
+  'By #href("https://mbarbieri.it","Martino Barbieri"), ' +
+    "Luigi de Gennaro and Claude (Anthropic's AI model).",
+  "Copyright (C) 2026 Martino Barbieri. Free software, released under the " +
+    '#href("./LICENSE","GNU General Public License"), version 3 or later. ' +
+    '#href("./vendor/rust/LICENSES.txt","Third-party licenses").',
+];
+
+/** The privacy notice at the end of Help ▸ About, same syntax. It describes the
+ *  GoatCounter script of index.template.html: keep the two in step. */
+const PRIVACY_TEXT = [
+  "Your diagrams stay on your device: the app never uploads them. It uses no " +
+    "cookies. The theme, the editor mode, the view settings and the choice to " +
+    "hide the LaTeX export warning are saved in your browser only.",
+  "To know how many people use the app, this site counts visits with " +
+    '#href("https://www.goatcounter.com","GoatCounter"), an open source ' +
+    "service with servers in Finland and Germany. It records the page, the " +
+    "referring site, browser, operating system, language, screen width and " +
+    "country, as aggregate counts. The IP address is used to find the country " +
+    "and to recognize repeated visits for up to 8 hours, and is not stored. " +
+    'See the #href("https://www.goatcounter.com/help/privacy","GoatCounter ' +
+    'privacy policy").',
+  "The site is hosted in the European Union. Like most web servers, the " +
+    "hosting provider may log the IP address and the time of each request, " +
+    "to keep the site working and secure.",
+  'The data controller is #href("https://mbarbieri.it","Martino Barbieri").',
+];
+
 /** Shown when an image/PDF export is attempted with an empty diagram. */
 const EMPTY_DIAGRAM = "The diagram is empty — there is nothing to export.";
 
 /**
- * PDF export with a pattern-fill warning: browsers RASTERIZE SVG `<pattern>`
- * fills when printing to PDF, so a diagram using patterns is told up front
- * (suggesting the fully-vector SVG export) and can cancel. A vector-clean PDF
- * path for patterns is a known TODO. The confirm button click keeps the user
- * activation alive, so the print window opened right after isn't popup-blocked.
+ * PNG export: ask for the output resolution (DPI) via the unified dialog, then
+ * rasterize at it. Bails early on an empty diagram so we don't prompt for
+ * nothing.
  */
-async function runPdfExport(deps: ActionDeps): Promise<void> {
-  if (diagramHasPatternFills(deps.sceneGroup)) {
-    const choice = await openModal({
-      title: "Pattern fills and PDF",
-      body:
-        "This diagram uses pattern fills. When printing to PDF, the browser " +
-        "rasterizes patterns: they won't stay vector in the resulting file. " +
-        "For a fully vector figure, use the SVG export instead.",
-      buttons: [
-        { id: "continue", label: "Print anyway", primary: true },
-        { id: "cancel", label: "Cancel" },
-      ],
-      dismissId: "cancel",
-    });
-    if (choice !== "continue") return;
+async function runPngExport(deps: ActionDeps): Promise<void> {
+  if (diagramIsEmpty(deps.sceneGroup)) {
+    void showError(EMPTY_DIAGRAM);
+    return;
   }
-  if (!exportPdf(deps.sceneGroup)) void showError(EMPTY_DIAGRAM);
+  const dpi = await promptDpi({
+    title: "Export PNG",
+    message: "Choose the raster resolution for the exported image.",
+    initial: 300,
+    confirmLabel: "Export",
+  });
+  if (dpi === null) return; // cancelled
+  if (!(await exportPng(deps.sceneGroup, dpi))) void showError(EMPTY_DIAGRAM);
 }
 
-/** True when there is anything to lose: objects on canvas or undo/redo history.
- *  Same test as the beforeunload guard in main.ts. */
-function hasUnsavedWork(scene: Scene): boolean {
+/**
+ * PDF export. The figure stays VECTOR, except pattern fills: the browser's
+ * SVG→PDF engine rasterizes `<pattern>`s, so when the diagram uses any, we
+ * ask for the DPI at which to bake the pattern tiles (the rest stays vector).
+ * With no pattern fills the export is straight vector — no prompt. The
+ * dialog's confirm click keeps the user activation alive, so the print
+ * window opened right after isn't popup-blocked.
+ */
+async function runPdfExport(deps: ActionDeps): Promise<void> {
+  if (diagramIsEmpty(deps.sceneGroup)) {
+    void showError(EMPTY_DIAGRAM);
+    return;
+  }
+  let patternDpi: number | null = null;
+  if (diagramHasPatternFills(deps.sceneGroup)) {
+    patternDpi = await promptDpi({
+      title: "Export PDF — pattern resolution",
+      message:
+        "This diagram uses pattern fills. The browser's SVG→PDF engine " +
+        "rasterizes patterns, so they are baked as images at the resolution " +
+        "you choose here; everything else stays vector.",
+      initial: 300,
+      confirmLabel: "Print",
+    });
+    if (patternDpi === null) return; // cancelled
+  }
+  if (!(await exportPdf(deps.sceneGroup, patternDpi))) {
+    void showError(EMPTY_DIAGRAM);
+  }
+}
+
+/** Whether the LaTeX export warns first; "hide" after "Don't show again". */
+const texWarning = new StoredChoice<"show" | "hide">(
+  "fdg.texWarning",
+  ["show", "hide"],
+  "show",
+);
+
+/** LaTeX export, after the warning on slow compilation. */
+async function runTexExport(deps: ActionDeps): Promise<void> {
+  if (diagramIsEmpty(deps.sceneGroup)) {
+    void showError(EMPTY_DIAGRAM);
+    return;
+  }
+  if (texWarning.current === "show" && !(await confirmTexExport())) return;
+  if (!exportTex(deps.scene)) void showError(EMPTY_DIAGRAM);
+}
+
+/** The warning. Resolves true to proceed; "Don't show again" is stored only
+ *  then, not on Cancel. */
+async function confirmTexExport(): Promise<boolean> {
+  let hideNextTime = false;
+  const body = document.createElement("div");
+  body.className = "fdg-modal__help";
+  body.append(
+    paragraph(
+      "Compiling the LaTeX export can be very slow. We recommend SVG or PDF " +
+        "export instead.",
+    ),
+    checkboxInput("Don't show again", false, (checked) => {
+      hideNextTime = checked;
+    }),
+  );
+  const choice = await openModal({
+    title: "LaTeX Export",
+    body,
+    buttons: [
+      { id: "cancel", label: "Cancel" },
+      { id: "export", label: "Export", primary: true },
+    ],
+    dismissId: "cancel",
+  });
+  if (choice !== "export") return false;
+  if (hideNextTime) texWarning.set("hide");
+  return true;
+}
+
+/** True when there is anything to lose: objects on canvas or undo/redo
+ *  history. */
+export function hasUnsavedWork(scene: Scene): boolean {
   return (
     scene.canUndo() ||
     scene.canRedo() ||
-    Array.from(scene.listObjects()).length > 0
+    scene.listObjects().length > 0
   );
 }
 
@@ -383,76 +424,38 @@ function pickFile(accept: string): Promise<File | null> {
   });
 }
 
-/**
- * Check the string and convert \n into <br> and #href("url","text") into <a>.
- * Returns DocumentFragment that can be appended to the DOM.
- */
-function htmlFormat(content: string): HTMLParagraphElement {
-  const p = document.createElement("p");
-  // Regex search
-  const regex = /\n|#href\("([^"]+)"\s*,\s*"([^"]+)"\)/g;
-  
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(content)) !== null) {
-    // 1. Add simple text before the first match.
-    if (match.index > lastIndex) {
-      p.appendChild(
-        document.createTextNode(content.substring(lastIndex, match.index))
-      );
-    }
-
-    // 2. It check the match
-    if (match[0] === "\n") {
-      p.appendChild(document.createElement("br"));
-    } else {
-      // match[1]: URL, match[2]: text
-      const link = document.createElement("a");
-      link.href = match[1];
-      link.textContent = match[2];
-      link.target = "_blank";
-      link.rel = "noopener";
-      p.appendChild(link);
-    }
-
-    lastIndex = regex.lastIndex;
-  }
-
-  // 3. End of the text
-  if (lastIndex < content.length) {
-    p.appendChild(document.createTextNode(content.substring(lastIndex)));
-  }
-
-  return p;
+/** The body of Help ▸ About: the credits, then the privacy notice. */
+function aboutBody(): HTMLElement {
+  const title = document.createElement("h2");
+  title.className = "fdg-modal__title";
+  title.textContent = "Privacy";
+  const body = document.createElement("div");
+  body.className = "fdg-modal__help";
+  body.append(paragraphs(ABOUT_TEXT), title, paragraphs(PRIVACY_TEXT));
+  return body;
 }
 
-/**
- * Builds a modal body.
- */
-type msgTuple = ['text'|'code', string];
-
-function msgNode(className: string, ...elements: msgTuple[]): HTMLElement {
+/** A modal body with one <p> per text. */
+function paragraphs(texts: readonly string[]): HTMLElement {
   const div = document.createElement("div");
-
-  div.className = className;
-
-  const nodes = elements.map(
-    ([type, content]) => {
-      if (type == 'text') {
-        const p = htmlFormat(content);
-        return p;
-      } else if (type == 'code') {
-        const pre = document.createElement("pre");
-        pre.className = "fdg-modal__code";
-        pre.textContent = content;
-        return pre;
-      } else {
-        const p = document.createElement("div");
-        return p;
-      }
-    }
-  )
-  div.append(...nodes);
+  div.append(...texts.map(paragraph));
   return div;
+}
+
+/** A <p> from plain text, where `#href("url","text")` becomes a link. */
+function paragraph(text: string): HTMLParagraphElement {
+  const p = document.createElement("p");
+  let end = 0;
+  for (const match of text.matchAll(/#href\("([^"]+)","([^"]+)"\)/g)) {
+    const [source, url, label] = match;
+    const a = document.createElement("a");
+    a.href = url!;
+    a.textContent = label!;
+    a.target = "_blank";
+    a.rel = "noopener";
+    p.append(text.slice(end, match.index), a);
+    end = match.index + source.length;
+  }
+  p.append(text.slice(end));
+  return p;
 }

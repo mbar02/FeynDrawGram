@@ -4,19 +4,25 @@
  * The engine is split into focused modules:
  *   values   composite value types (Color, Stroke, Filling, LineType, …);
  *   objects  the four scene object types (Node, Edge, Text, Path);
+ *   patch    partial edits of an object, and how to revert them;
+ *   geometry edge curves: sampling, line types, endpoint correction;
  *   events   change events + subscriber registry used by the UI;
  *   history  undo/redo command model;
  *   scene    the document state (objects + selection + history) exposed to JS.
  *
  * No drawing or DOM code lives here: the engine owns the MODEL and the DOMAIN
- * logic; the TypeScript UI renders and handles input. Geometry sampling and
- * LaTeX/Typst export will be added in later modules.
+ * logic; the TypeScript UI renders, handles input and exports.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model)
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 mod events;
 mod geometry;
 mod history;
 mod objects;
+mod patch;
 mod scene;
 mod values;
 

@@ -2,11 +2,12 @@
   "name": "feyndrawgram-webapp",
   "version": "2.0.0",
   "description": "FeynDrawGram web interface.",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
   "scripts": {
     "codegen": "node build/codegen.mjs",
-    "build:wasm": "wasm-pack build engine --target web --out-dir ../ts/generated/wasm --out-name engine && node build/sync-wasm.mjs",
+    "build:wasm": "node build/wasm.mjs && node build/sync-wasm.mjs",
     "build": "npm run build:wasm && npm run codegen && tsc -p tsconfig.json",
     "watch": "tsc -p tsconfig.json --watch",
     "dev": "npm run build:wasm && npm run codegen && tsc -p tsconfig.json --watch",

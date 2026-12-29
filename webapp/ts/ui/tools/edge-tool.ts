@@ -22,28 +22,31 @@
  *
  * Points arrive already snapped (CanvasInput.toScene). Pointer capture is taken
  * on press so a drag keeps tracking if the cursor leaves the SVG.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Point } from "../../core/geometry.js";
+import { distance, type Point } from "../../core/geometry.js";
 import type {
   Curvature,
   CurveMarker,
+  Edge,
   LineType,
   Multiplicity,
   Scene,
-  SceneObject,
   Stroke,
 } from "../../generated/wasm/engine.js";
 import type { ToolHandler } from "../canvas-input.js";
 import type { CreationDraft } from "../creation-draft.js";
-import { buildEdgePreview, type EdgePreviewInput } from "../svg-renderer.js";
+import { GhostPreview } from "../ghost.js";
+import { buildEdgePreview } from "../render/preview.js";
+import { capturePointer, releasePointer } from "../svg.js";
 
 /** Pointer travel (scene units) past which a press→release is a DRAG, not a
  *  click. Matches NodeTool's threshold. */
 const EDGE_DRAG_THRESHOLD = 2;
-
-/** Preview opacity, so it reads as a ghost rather than a real edge. */
-const PREVIEW_OPACITY = "0.7";
 
 export class EdgeTool implements ToolHandler {
   readonly id = "edge" as const;
@@ -56,8 +59,7 @@ export class EdgeTool implements ToolHandler {
   private startPlacedThisPress = false;
   /** Last seen pointer position (scene coords), for the live preview. */
   private lastPointer: Point | null = null;
-  /** The single live preview element (rebuilt on each refresh). */
-  private ghostEl: SVGGElement | null = null;
+  private readonly preview: GhostPreview;
   /** Whether this tool is the active one (guards draft-driven refreshes). */
   private activeTool = false;
 
@@ -65,9 +67,10 @@ export class EdgeTool implements ToolHandler {
     private readonly scene: Scene,
     /** Canvas SVG — for pointer capture during a drag. */
     private readonly svg: SVGSVGElement,
-    private readonly ghost: SVGGElement,
+    ghostLayer: SVGGElement,
     private readonly draft: CreationDraft,
   ) {
+    this.preview = new GhostPreview(ghostLayer);
     this.draft.subscribe(() => {
       if (this.activeTool) this.refreshGhost();
     });
@@ -78,8 +81,7 @@ export class EdgeTool implements ToolHandler {
   }
 
   onPointerDown(p: Point, ev: PointerEvent): void {
-    // Left button only (Ctrl+click = context-menu click).
-    if (ev.button !== 0 || ev.ctrlKey) return;
+    if (ev.ctrlKey) return; // the context-menu click on macOS
     this.downPos = p;
     this.lastPointer = p;
     if (this.start === null) {
@@ -92,11 +94,7 @@ export class EdgeTool implements ToolHandler {
       // A start is already placed (two-click mode); this press will close it.
       this.startPlacedThisPress = false;
     }
-    try {
-      this.svg.setPointerCapture(ev.pointerId);
-    } catch {
-      /* capture may fail; the gesture still works over the SVG */
-    }
+    capturePointer(this.svg, ev);
   }
 
   onPointerMove(p: Point): void {
@@ -105,16 +103,10 @@ export class EdgeTool implements ToolHandler {
   }
 
   onPointerUp(p: Point, ev: PointerEvent): void {
-    try {
-      this.svg.releasePointerCapture(ev.pointerId);
-    } catch {
-      /* may already be released */
-    }
+    releasePointer(this.svg, ev);
     if (this.start === null || this.downPos === null) return;
 
-    const moved =
-      Math.hypot(p.x - this.downPos.x, p.y - this.downPos.y) >=
-      EDGE_DRAG_THRESHOLD;
+    const moved = distance(this.downPos, p) >= EDGE_DRAG_THRESHOLD;
 
     if (moved) {
       // DRAG (or a closing click that moved): commit start → release point.
@@ -151,24 +143,15 @@ export class EdgeTool implements ToolHandler {
   /** Creates the edge `a → b` from the draft, inserted at the BOTTOM of the
    *  stacking order (under the nodes/text it connects) — one undo step. */
   private commit(a: Point, b: Point): void {
-    const d = this.draft.get("edge");
-    const obj: SceneObject = {
-      type: "edge",
-      id: "",
-      start: a,
-      end: b,
-      curvature: d.curvature as Curvature,
-      stroke: d.stroke as Stroke,
-      lineType: d.lineType as LineType,
-      multiplicity: d.multiplicity as Multiplicity,
-      markers: d.markers as CurveMarker[],
-    };
-    this.scene.addObjectAt(obj, 0);
+    this.scene.addObjectAt(
+      { type: "edge", id: "", ...this.edgeFromDraft(a, b) },
+      0,
+    );
     this.cancel();
   }
 
   private cancel(): void {
-    this.clearGhost();
+    this.preview.clear();
     this.start = null;
     this.downPos = null;
     this.startPlacedThisPress = false;
@@ -180,34 +163,22 @@ export class EdgeTool implements ToolHandler {
     if (!this.activeTool || this.start === null || this.lastPointer === null) {
       return;
     }
-    const el = buildEdgePreview(
-      this.scene,
-      this.edgeInput(this.start, this.lastPointer),
-    );
-    el.setAttribute("opacity", PREVIEW_OPACITY);
-    this.clearGhost();
-    this.ghost.appendChild(el);
-    this.ghostEl = el;
+    const edge = this.edgeFromDraft(this.start, this.lastPointer);
+    this.preview.show(buildEdgePreview(this.scene, edge));
   }
 
-  private clearGhost(): void {
-    if (this.ghostEl !== null) {
-      this.ghostEl.remove();
-      this.ghostEl = null;
-    }
-  }
-
-  /** The draft's edge visuals over the segment a → b, for the preview. */
-  private edgeInput(a: Point, b: Point): EdgePreviewInput {
+  /** The edge `a → b` with the draft's look: what is previewed is exactly what
+   *  gets created. */
+  private edgeFromDraft(a: Point, b: Point): Omit<Edge, "id"> {
     const d = this.draft.get("edge");
     return {
-      start: a,
-      end: b,
-      curvature: d.curvature as Curvature,
-      stroke: d.stroke as Stroke,
-      lineType: d.lineType as LineType,
+      start:        a,
+      end:          b,
+      curvature:    d.curvature as Curvature,
+      stroke:       d.stroke as Stroke,
+      lineType:     d.lineType as LineType,
       multiplicity: d.multiplicity as Multiplicity,
-      markers: d.markers as CurveMarker[],
+      markers:      d.markers as CurveMarker[],
     };
   }
 }

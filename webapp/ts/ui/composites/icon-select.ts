@@ -13,11 +13,15 @@
  * outside or press Escape to close. `oneShot` keeps the trigger on its
  * placeholder after a pick (the preset bar "apply" menu); otherwise the trigger
  * reflects the current value.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import { ICON_SVG } from "../../generated/icons.gen.js";
 
-export interface IconOption<V extends string> {
+interface IconOption<V extends string> {
   value: V;
   label: string;
   /** Icon name (key into ICON_SVG); undefined/omitted → a textless row. */
@@ -28,11 +32,6 @@ interface IconSelectOpts {
   placeholder?: string;
   /** One-shot "apply" menu: trigger stays on the placeholder after a pick. */
   oneShot?: boolean;
-}
-
-export interface IconSelectHandle<V extends string> {
-  readonly element: HTMLElement;
-  setValue(v: V | null): void;
 }
 
 /** A span with the inline SVG for an icon name (empty if unknown). */
@@ -49,7 +48,7 @@ export function iconSelect<V extends string>(
   current: V | null,
   onChange: (value: V) => void,
   opts: IconSelectOpts = {},
-): IconSelectHandle<V> {
+): HTMLElement {
   const root = document.createElement("div");
   root.className = "fdg-iconselect";
 
@@ -77,7 +76,7 @@ export function iconSelect<V extends string>(
     label.textContent = sel ? sel.label : opts.placeholder ?? "Select…";
     const caret = document.createElement("span");
     caret.className = "fdg-iconselect__caret";
-    caret.textContent = "▾"; // ▾
+    caret.textContent = "▾";
     caret.setAttribute("aria-hidden", "true");
     trigger.append(label, caret);
   };
@@ -119,6 +118,11 @@ export function iconSelect<V extends string>(
   const open = (): void => {
     buildMenu();
     menu.hidden = false;
+    // The menu is absolutely positioned inside the side panel's scrolling
+    // section: near the bottom of a section (e.g. a marker's Preset / Shape
+    // menu) it would open into the clipped area and swallow clicks. It counts
+    // toward the section's scrollable overflow, so scroll it into view.
+    menu.scrollIntoView({ block: "nearest" });
     trigger.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", onDocPointer, true);
     document.addEventListener("keydown", onKey, true);
@@ -136,11 +140,5 @@ export function iconSelect<V extends string>(
   root.append(trigger, menu);
   renderTrigger();
 
-  return {
-    element: root,
-    setValue(v) {
-      value = v;
-      renderTrigger();
-    },
-  };
+  return root;
 }

@@ -9,8 +9,8 @@
  *   2. Click another edge. The app picks the endpoint nearest to the current
  *      endpoint and sets `reversed` accordingly, then advances the current
  *      endpoint to the other end of that edge.
- *   3. Enter (or double-click on the background) commits the path. The fill
- *      uses a default solid color for now; the user edits it afterwards.
+ *   3. Enter commits the path. The fill uses a default solid color; the user
+ *      edits it afterwards.
  *   4. Escape cancels and clears the ghost.
  *
  * A ghost segment follows the cursor from the current endpoint while waiting
@@ -19,21 +19,18 @@
  *
  * Picking edges from the scene relies on the data-id attribute the renderer
  * stamps on every rendered element.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Point } from "../../core/geometry.js";
-import type {
-  EdgeRef,
-  Scene,
-  SceneObject,
-} from "../../generated/wasm/engine.js";
+import { PATH_FILL_COLOR } from "../../core/defaults.js";
+import { distance, type Point } from "../../core/geometry.js";
+import type { Edge, EdgeRef, Scene } from "../../generated/wasm/engine.js";
 import type { ToolHandler } from "../canvas-input.js";
-import { mapsToObjects } from "../svg-renderer.js";
+import { setAttributes, svgElement } from "../svg.js";
 import { indexBelowLowest } from "../layer-order.js";
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-type EdgeObject = Extract<SceneObject, { type: "edge" }>;
 
 export class PathTool implements ToolHandler {
   readonly id = "path" as const;
@@ -49,25 +46,19 @@ export class PathTool implements ToolHandler {
     private readonly ghost: SVGGElement,
   ) {}
 
-  onPointerDown(p: Point, ev: PointerEvent): void {
+  onPointerDown(_p: Point, ev: PointerEvent): void {
     const edge = this.edgeFromEvent(ev);
     if (!edge) return; // click in empty space: ignore.
 
-    if (this.refs.length === 0) {
-      // First edge: keep natural orientation; chain endpoint = its end.
-      this.refs.push({ id: edge.id, reversed: false });
-      this.currentEnd = edge.end;
-    } else {
-      // Subsequent edge: pick the endpoint nearer to the current chain end
-      // and orient accordingly. Then advance the chain to the other end.
-      const distToStart = squaredDistance(this.currentEnd!, edge.start);
-      const distToEnd = squaredDistance(this.currentEnd!, edge.end);
-      const reversed = distToEnd < distToStart;
-      this.refs.push({ id: edge.id, reversed });
-      this.currentEnd = reversed ? edge.start : edge.end;
-    }
-    void p;
-    this.updateGhost(this.currentEnd!, this.currentEnd!);
+    // The first edge keeps its natural orientation; the next ones attach by
+    // their endpoint closer to the end of the chain.
+    const { reversed } =
+      this.currentEnd === null
+        ? { reversed: false }
+        : closerEndpoint(edge, this.currentEnd);
+    this.refs.push({ id: edge.id, reversed });
+    this.currentEnd = exitPoint(edge, reversed);
+    this.updateGhost(this.currentEnd, this.currentEnd);
   }
 
   onPointerMove(p: Point): void {
@@ -98,80 +89,90 @@ export class PathTool implements ToolHandler {
    * the data-id stamped on each rendered element. Returns null if the target
    * is not an edge (or has no data-id at all, e.g. the background).
    */
-  private edgeFromEvent(ev: PointerEvent): EdgeObject | null {
+  private edgeFromEvent(ev: PointerEvent): Edge | null {
     const target = (ev.target as Element).closest<SVGElement>("[data-id]");
     if (!target) return null;
     const id = target.getAttribute("data-id");
     if (!id) return null;
     const obj = this.scene.getObject(id);
-    return obj && obj.type === "edge" ? obj : null;
+    return obj?.type === "edge" ? obj : null;
   }
 
   private commit(): void {
     if (this.refs.length === 0) return;
-    const path: SceneObject = {
-      type: "path",
-      id: "",
-      edges: this.refs,
-      // Default to a translucent fill so the path is visible immediately;
-      // the user edits this via the property panel afterwards.
-      filling: {
-        kind: "color",
-        color: { r: 200, g: 230, b: 255, a: 0.5 },
-      },
-    };
-    // Default stacking: the fill sits just BELOW its lowest outline edge —
-    // inserted there directly so creation is a single undo step.
-    const edgeIds = this.refs.map((r) => r.id);
-    this.scene.addObjectAt(path, indexBelowLowest(this.scene, edgeIds));
+    addPath(this.scene, this.refs);
     this.cancel();
   }
 
   private cancel(): void {
     this.refs = [];
     this.currentEnd = null;
-    if (this.ghostLine) {
-      this.ghostLine.remove();
-      this.ghostLine = null;
-    }
-    if (this.ghostDot) {
-      this.ghostDot.remove();
-      this.ghostDot = null;
-    }
+    this.ghostLine?.remove();
+    this.ghostLine = null;
+    this.ghostDot?.remove();
+    this.ghostDot = null;
   }
 
   private updateGhost(from: Point, to: Point): void {
     if (this.ghostLine === null) {
-      this.ghostLine = document.createElementNS(SVG_NS, "line");
-      this.ghostLine.setAttribute("stroke", "currentColor");
-      this.ghostLine.setAttribute("stroke-width", "2");
-      this.ghostLine.setAttribute("stroke-dasharray", "4 4");
-      this.ghostLine.setAttribute("opacity", "0.85");
-      this.ghostLine.setAttribute("pointer-events", "none");
+      this.ghostLine = svgElement("line", {
+        "stroke":           "currentColor",
+        "stroke-width":     2,
+        "stroke-dasharray": "4 4",
+        "opacity":          0.85,
+        "pointer-events":   "none",
+      });
       this.ghost.appendChild(this.ghostLine);
     }
-    this.ghostLine.setAttribute("x1", String(from.x));
-    this.ghostLine.setAttribute("y1", String(from.y));
-    this.ghostLine.setAttribute("x2", String(to.x));
-    this.ghostLine.setAttribute("y2", String(to.y));
+    setAttributes(this.ghostLine, {
+      x1: from.x,
+      y1: from.y,
+      x2: to.x,
+      y2: to.y,
+    });
 
     if (this.ghostDot === null) {
-      this.ghostDot = document.createElementNS(SVG_NS, "circle");
-      this.ghostDot.setAttribute("r", "4");
-      this.ghostDot.setAttribute("fill", "currentColor");
-      this.ghostDot.setAttribute("opacity", "0.9");
-      this.ghostDot.setAttribute("pointer-events", "none");
+      this.ghostDot = svgElement("circle", {
+        "r":              4,
+        "fill":           "currentColor",
+        "opacity":        0.9,
+        "pointer-events": "none",
+      });
       this.ghost.appendChild(this.ghostDot);
     }
-    this.ghostDot.setAttribute("cx", String(from.x));
-    this.ghostDot.setAttribute("cy", String(from.y));
+    setAttributes(this.ghostDot, { cx: from.x, cy: from.y });
   }
 }
 
-function squaredDistance(a: Point, b: Point): number {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  return dx * dx + dy * dy;
+/** Which way to traverse `edge` so that it starts at the endpoint closer to
+ *  `p`, and how far that endpoint is. */
+function closerEndpoint(
+  edge: Edge,
+  p: Point,
+): { reversed: boolean; distance: number } {
+  const toStart = distance(p, edge.start);
+  const toEnd = distance(p, edge.end);
+  return { reversed: toEnd < toStart, distance: Math.min(toStart, toEnd) };
+}
+
+/** Where a traversal of `edge` ends. */
+function exitPoint(edge: Edge, reversed: boolean): Point {
+  return reversed ? edge.start : edge.end;
+}
+
+/** Adds a path bounded by `edges`, just BELOW the lowest of them so the fill
+ *  sits behind the lines: one undo step. */
+function addPath(scene: Scene, edges: EdgeRef[]): string {
+  const index = indexBelowLowest(scene, edges.map((e) => e.id));
+  return scene.addObjectAt(
+    {
+      type:    "path",
+      id:      "",
+      edges,
+      filling: { kind: "color", color: PATH_FILL_COLOR },
+    },
+    index,
+  );
 }
 
 /**
@@ -190,60 +191,25 @@ export function buildPathFromSelectedEdges(
   scene: Scene,
   edgeIds: readonly string[],
 ): string | null {
-  const edges: EdgeObject[] = [];
-  for (const id of edgeIds) {
-    const raw = scene.getObject(id);
-    if (raw == null) continue;
-    const obj = mapsToObjects(raw) as SceneObject;
-    if (obj.type === "edge") edges.push(obj);
-  }
-  if (edges.length === 0) return null;
+  const remaining: Edge[] = edgeIds
+    .map((id) => scene.getObject(id))
+    .filter((o) => o?.type === "edge");
+  const first = remaining.shift();
+  if (!first) return null;
 
-  // Chain the edges by NEAREST VERTEX, not by selection/creation order: start
-  // from the first edge, then repeatedly attach the remaining edge whose
-  // nearest endpoint is closest to the running chain end, orienting it
-  // (`reversed`) so it connects there. This builds a connected polyline
-  // regardless of the order the edges were created or selected in.
-  // `currentEnd` is annotated `Point` (not narrowed from a nullable) so the
-  // reassignment-from-comparison doesn't trip the TS7022 cycle.
-  const remaining = edges.slice();
-  const refs: EdgeRef[] = [];
-  const first = remaining.shift()!;
-  refs.push({ id: first.id, reversed: false });
-  let currentEnd: Point = first.end;
+  const refs: EdgeRef[] = [{ id: first.id, reversed: false }];
+  let end: Point = first.end;
   while (remaining.length > 0) {
-    let bestIdx = 0;
-    let bestReversed = false;
-    let bestDist = Infinity;
-    for (let i = 0; i < remaining.length; i++) {
-      const e = remaining[i]!;
-      // Attaching at the edge's start = forward (reversed:false), exit at end;
-      // attaching at its end = reversed:true, exit at start.
-      const dStart = squaredDistance(currentEnd, e.start);
-      const dEnd = squaredDistance(currentEnd, e.end);
-      if (dStart < bestDist) {
-        bestDist = dStart;
-        bestIdx = i;
-        bestReversed = false;
-      }
-      if (dEnd < bestDist) {
-        bestDist = dEnd;
-        bestIdx = i;
-        bestReversed = true;
-      }
-    }
-    const chosen = remaining.splice(bestIdx, 1)[0]!;
-    refs.push({ id: chosen.id, reversed: bestReversed });
-    currentEnd = bestReversed ? chosen.start : chosen.end;
+    // Attach the edge with the endpoint closest to the end of the chain.
+    const candidates = remaining.map((edge) => closerEndpoint(edge, end));
+    const best = candidates.reduce(
+      (min, c, i) => (c.distance < candidates[min]!.distance ? i : min),
+      0,
+    );
+    const { reversed } = candidates[best]!;
+    const [edge] = remaining.splice(best, 1);
+    refs.push({ id: edge!.id, reversed });
+    end = exitPoint(edge!, reversed);
   }
-
-  const path: SceneObject = {
-    type: "path",
-    id: "",
-    edges: refs,
-    filling: { kind: "color", color: { r: 200, g: 230, b: 255, a: 0.5 } },
-  };
-  // Default stacking: insert just BELOW the lowest of the outline edges, so
-  // the fill sits behind the lines — one command, no follow-up reorder.
-  return scene.addObjectAt(path, indexBelowLowest(scene, edgeIds));
+  return addPath(scene, refs);
 }

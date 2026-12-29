@@ -10,8 +10,8 @@
  *   1. The BASE curve is the geometric backbone of the edge: a straight line
  *      (Arc with sagitta=0), a circular arc, or a cubic Bezier. It's
  *      described by `Curvature` (in values.rs) and sampled here via
- *      `sample_base(start, end, curvature, t)`, returning the point at
- *      parameter t in [0,1] plus the unit tangent and unit normal,
+ *      `BaseCurve::sample_at_length(s)`, returning the point at arc length s
+ *      plus the unit tangent and unit normal,
  *      orientation-consistent (normal = tangent rotated +90°).
  *
  *   2. The LINE TYPE modulates the base curve. `Wavy` shifts the base point
@@ -24,9 +24,9 @@
  *
  * Sampling strategy: we lay N samples UNIFORM-BY-ARC-LENGTH along the base
  * curve. For arcs this is trivial (t = s / L). For Bezier we build a small
- * Look-Up Table mapping s → t at construction time (`BezierArclengthLUT`)
- * and interpolate it. N is fixed at SAMPLES_PER_EDGE today; can be raised
- * or made adaptive later.
+ * Look-Up Table mapping s → t at construction time (`bezier_build_lut`)
+ * and interpolate it. N grows with the number of wavelengths
+ * (`sample_count`).
  *
  * Wavelength rounding: the user-given wavelength is "snapped" so that the
  * total phase advance L / lambda * 2π equals exactly `phi_end - phi_start`
@@ -34,7 +34,7 @@
  * requested phases and the line type closes cleanly. When the requested
  * wavelength is so short that no positive k yields a sensible result, the
  * caller is told to fall back to the base curve with no modulation —
- * matching the owner's spec: "Se lunghezza troppo corta fai una retta".
+ * owner's spec.
  *
  * Exposed to TS via `Scene::sampleEdgePath` (decorated curve, points + unit
  * tangents) and `Scene::sampleEdgeBaseline` (the corrected baseline the
@@ -43,6 +43,10 @@
  * the path samples with tangent-aware quadratic Beziers (smooth without
  * oversampling). For straight edges the renderer keeps its `A/C/L` fast path
  * without going through the sampler.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 use serde::{Deserialize, Serialize};
@@ -397,6 +401,9 @@ fn snap_wavelength(
 /// Pre-computed geometry for an edge's base curve, ready for arclength-
 /// uniform sampling. One enum per curvature kind so each branch keeps the
 /// exact data it needs without paying for the others.
+// Built once per sampled edge and kept on the stack: boxing the LUT to even out
+// the variants would only add an allocation.
+#[allow(clippy::large_enum_variant)]
 enum BaseCurve {
     /// Degenerate (start == end): every sample collapses to `start`.
     Degenerate { start: Point },
@@ -430,7 +437,7 @@ impl BaseCurve {
     /// `|sagitta|`, oriented by `angle_deg` (the edge's loop rotation). The
     /// center is `start + |sagitta| * (sin angle, -cos angle)` — perpendicular
     /// to the last chord direction, so it matches the renderer's full-circle
-    /// path (`curvatureSubpathD`) exactly. Sampling spans a full turn (clockwise
+    /// path (`curveCommand` in ui/render/curve.ts) exactly. Sampling spans a full turn (clockwise
     /// in screen coordinates, matching the renderer's sweep), so markers and
     /// wavy/springy decorations wrap around the loop.
     fn full_circle(start: Point, sagitta: f64, angle_deg: f64) -> Self {
@@ -464,13 +471,13 @@ impl BaseCurve {
             return BaseCurve::Degenerate { start };
         }
         match curvature {
-            Curvature::Arc { sagitta } if sagitta == 0.0 => BaseCurve::Segment {
+            Curvature::Arc { sagitta: 0.0 } => BaseCurve::Segment {
                 start,
                 end,
                 length: chord,
             },
             Curvature::Arc { sagitta } => {
-                // Mirror of svg-renderer.ts curvatureSubpathD's arc math:
+                // Mirror of the arc math of `curveCommand` (ui/render/curve.ts):
                 //   r = (s² + (L/2)²) / (2|s|)
                 //   chord midpoint M, perpendicular n = (-dy, dx) / |d|
                 //   center sits on the OPPOSITE side of the chord from the bulge,
@@ -487,43 +494,22 @@ impl BaseCurve {
                 let d = r - sagitta.abs();
                 let cx = mx - sgn * px * d;
                 let cy = my - sgn * py * d;
-                // Angular span from start to end. The center (placed above via
-                // `sgn`) already fixes WHICH SIDE the arc bulges; the span is
-                // then fully determined by the endpoints: the short way
-                // (normalized a1 - a0) for a minor arc, or the complementary
-                // long way when |sagitta| > chord/2. We must NOT force the span
-                // sign to match the sagitta — `angle_start + span` has to land
-                // exactly on `end`, and the natural span already does that.
-                // (Forcing the sign sent the sampler around the WRONG side of
-                // the circle, so wavy/springy arcs and on-curve markers ended up
-                // on the missing part of the circle. Fixed 2026-06-10.)
+                // Angular span, computed in CLOSED FORM from the sagitta rather
+                // than from `atan2(end) - atan2(start)`: for a circular arc
+                // tan(|span|/4) = |s| / (L/2), and a positive sagitta sweeps
+                // clockwise in scene (y-down) coordinates, so
+                //   span = -sign(s) * 4 * atan(|s| / (L/2)).
+                // This covers minor arcs, the semicircle (|span| = π) and major
+                // arcs (|span| > π) with one continuous formula. The old
+                // atan2-difference + normalization was ill-conditioned at the
+                // SEMICIRCLE: there `d = r - |s|` is ~0 and its rounding error
+                // (a few ulps, sign arbitrary) moved the center to the wrong side
+                // of the chord, so the start angle jumped across the ±π branch cut
+                // and the sampler swept the OPPOSITE half — on-curve markers then
+                // broke (most visibly with horizontally aligned endpoints).
+                // Fixed 2026-12-15; mirrored in typst/ and tex/.
+                let span = -sgn * 4.0 * (sagitta.abs() / half).atan();
                 let a0 = (start.y - cy).atan2(start.x - cx);
-                let a1 = (end.y - cy).atan2(end.x - cx);
-                let mut span = a1 - a0;
-                while span > std::f64::consts::PI {
-                    span -= 2.0 * std::f64::consts::PI;
-                }
-                while span <= -std::f64::consts::PI {
-                    span += 2.0 * std::f64::consts::PI;
-                }
-                // SEMICIRCLE (|sagitta| == chord/2): start and end are antipodal,
-                // so `a1 - a0` is exactly ±π and the normalization above always
-                // resolves the tie to +π — which sweeps the WRONG half for a
-                // POSITIVE sagitta (the center sits ON the chord here, so it
-                // carries no side info; only the sagitta sign does). The minor-arc
-                // sweep sign is the continuous limit -sign(sagitta) from both
-                // sides, so pin it; otherwise on-curve markers land on the
-                // opposite semicircle from the rendered arc.
-                if span == std::f64::consts::PI && sagitta > 0.0 {
-                    span = -std::f64::consts::PI;
-                }
-                if sagitta.abs() > half {
-                    span = if span > 0.0 {
-                        span - 2.0 * std::f64::consts::PI
-                    } else {
-                        span + 2.0 * std::f64::consts::PI
-                    };
-                }
                 let length = r * span.abs();
                 BaseCurve::Arc {
                     center: Point { x: cx, y: cy },

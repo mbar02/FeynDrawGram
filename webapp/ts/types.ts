@@ -4,6 +4,10 @@
  * Value types (Point, Color) live in ts/core/. Object types and their editable
  * properties live in the schema (ts/core/objects.ts). This file keeps only the
  * few cross-cutting UI types that do not belong to either.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { ObjectType } from "./core/objects.js";
@@ -18,5 +22,15 @@ import type { ObjectType } from "./core/objects.js";
  */
 export type ToolId = "select" | "pan" | ObjectType;
 
+/** How much of the interface is shown (see ts/ui/editor-mode.ts). */
+export type EditorMode = "quick" | "advanced";
+
 /** Color theme mode chosen by the user. */
 export type ThemeMode = "light" | "dark" | "system";
+
+declare global {
+  interface ImportMeta {
+    /** Set by build/dist.mjs only: `true` in the release build, else absent. */
+    readonly release?: true;
+  }
+}

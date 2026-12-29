@@ -17,6 +17,10 @@
  *   header#fdg-menubar-items > button.fdg-menubar__item[data-menu-group]
  *   #fdg-menu-layer > ul.fdg-menu-dropdown[data-menu-group]
  *     > li.fdg-menu-dropdown__entry[data-entry] (+ optional data-radio-group)
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import {

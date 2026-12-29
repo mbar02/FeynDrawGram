@@ -17,6 +17,10 @@
  * everywhere would touch a lot of files for little gain. (2) When we later
  * add UI-only helpers around those types (e.g. equality, formatting), this
  * file is the natural home.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 export type {
@@ -34,3 +38,15 @@ export type {
   StrokeStyle,
   Tangent,
 } from "../generated/wasm/engine.js";
+
+/** Structural equality of two plain-data values. The order of the keys does not
+ *  matter: the engine and the presets may write them differently. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object") return false;
+  if (a === null || b === null) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => sameValue(left[key], right[key]));
+}

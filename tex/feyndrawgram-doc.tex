@@ -1,0 +1,376 @@
+% Documentation of the feyndrawgram package (CTAN: feyndrawgram).
+% Compile with: pdflatex feyndrawgram-doc.tex   (twice; or `make doc`).
+%
+% Copyright (C) 2026 Martino Barbieri — GPL-3.0-or-later (see README.md).
+% Authors: Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model).
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+% Wide left margin: \DescribeMacro prints the command names there.
+\usepackage[vmargin=2.5cm, left=4cm, right=2cm]{geometry}
+\usepackage{doc}            % \GetFileInfo, \DescribeMacro, \meta (\cs, \marg
+                            % in recent versions, hence \providecommand below)
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[most]{tcolorbox}
+\usepackage{feyndrawgram}
+\usepackage[hidelinks]{hyperref}
+
+\GetFileInfo{feyndrawgram.sty}
+
+\newcommand*\pkg[1]{\textsf{#1}}
+\providecommand*\cs[1]{\texttt{\textbackslash#1}}
+\providecommand*\marg[1]{\texttt{\{}\meta{#1}\texttt{\}}}
+\newcommand*\key[1]{\texttt{#1}}
+\newcommand*\webapp{\href{https://mbarbieri.it/feyndrawgram/}{FeynDrawGram}}
+
+% A listing typeset next to its own output (one source for both). No optional
+% argument: scanning for it would tokenize the first line of the listing.
+\newtcblisting{example}{%
+  listing side text, lefthand width=.55\linewidth, sidebyside gap=3mm,
+  colback=white, colframe=black!30, boxrule=.4pt, arc=1pt,
+  listing options={basicstyle=\ttfamily\footnotesize, columns=fullflexible,
+                   keepspaces},
+  halign lower=center, valign lower=center}
+% Key reference table: key, accepted values, default.
+\newenvironment{keys}
+  {\par\smallskip\noindent\small
+   \begin{tabular}{@{}>{\raggedright\ttfamily}p{.2\linewidth}>{\raggedright}p{.5\linewidth}
+                   >{\raggedright\arraybackslash}p{.22\linewidth}@{}}
+   \toprule \normalfont Key & Values & Default \\ \midrule}
+  {\bottomrule\end{tabular}\par\smallskip}
+\newtcblisting{snippet}{%
+  listing only, colback=black!3, colframe=black!30, boxrule=.4pt, arc=1pt,
+  listing options={basicstyle=\ttfamily\footnotesize, columns=fullflexible,
+                   keepspaces}}
+
+\title{The \pkg{feyndrawgram} package\\[.3em]
+  \large Native \TeX\ rendering of diagrams drawn with the \webapp\ web app}
+\author{Martino Barbieri \and Luigi de Gennaro \and Claude (Anthropic's AI model)}
+\date{\fileversion\ --- \filedate}
+
+\emergencystretch=3em % long commands and URLs stay within the text width
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\webapp\ is a web app for drawing Feynman diagrams (and similar graphs:
+cosmological correlators, Witten diagrams, \dots). Its \emph{\LaTeX\ Export}
+action writes a diagram as a short list of object commands; this package draws
+them with PGF/Ti\textit{k}Z, recomputing every curve so that the result matches
+the web-app render. It works with \LaTeX\ and plain \TeX.
+A companion package for Typst, also called \pkg{feyndrawgram}, renders the same
+diagrams from the app's Typst export.
+\end{abstract}
+
+\tableofcontents
+
+\section{Introduction}
+
+Diagrams are normally drawn in the web app and exported, not written by hand:
+the exported file is a complete document; to use the diagram in another one,
+copy \cs{fdgversion} and \verb|\feyndrawgram{...}| into it. The format is
+nevertheless plain and documented, so small diagrams can also be
+written or retouched directly. This manual is the reference for that format.
+
+\begin{example}
+\fdgversion{2.0}
+\feyndrawgram{
+  \fdgedge{ start={0,40}, end={60,20},
+            markers={ {position=50} } }
+  \fdgedge{ start={0,0}, end={60,20},
+            markers={ {position=50} } }
+  \fdgedge{ start={60,20}, end={130,20},
+            lineType={wavy, amplitude=2.5,
+                      wavelength=7} }
+  \fdgnode{ center={60,20},
+            shape={ellipse, rx=1.75, ry=1.75},
+            fill={color=000000} }
+  \fdgtext{ position={95,10},
+            align={center,bottom},
+            content={$\gamma$} }
+}
+\end{example}
+
+\section{Installation and loading}
+
+The package consists of three files: \texttt{feyndrawgram.code.tex}, the
+implementation shared by all formats, and two thin wrappers,
+\texttt{feyndrawgram.sty} for \LaTeX\ and \texttt{feyndrawgram.tex} for plain
+\TeX. If your \TeX\ distribution does not provide the package, copy the files
+into a local \texttt{texmf} tree (\texttt{tex/latex/feyndrawgram/}) and refresh
+the file name database.
+The only requirement is PGF/Ti\textit{k}Z.
+
+\paragraph{\LaTeX.} \verb|\usepackage{feyndrawgram}| loads Ti\textit{k}Z and
+the core.
+
+\paragraph{Plain \TeX.} \verb|\input feyndrawgram| does the same with
+\texttt{pdftex} and \texttt{luatex}. The diagram
+commands are identical: to use a file exported by the web app, keep
+\cs{fdgversion} and \cs{feyndrawgram} as they are and replace only the lines
+around them.
+
+\begin{verbatim}
+\input feyndrawgram
+\nopagenumbers
+\fdgversion{2.0}
+\noindent
+\feyndrawgram{
+  ...            % the exported objects, unchanged
+}
+\bye
+\end{verbatim}
+
+\section{Document structure}
+
+\DescribeMacro{\fdgversion}
+\cs{fdgversion}\marg{major.minor} selects the file-format version of the
+diagrams that follow; the web app writes it at the top of every export. It
+(re)binds the object commands, so one document may mix diagrams of different
+versions. Only version~2 exists; using an object command before
+\cs{fdgversion} is an error.
+
+\DescribeMacro{\feyndrawgram}
+\cs{feyndrawgram}\marg{objects} draws one diagram, a Ti\textit{k}Z picture whose
+body is a list of object commands (\cs{fdgnode}, \cs{fdgedge}, \cs{fdgtext},
+\cs{fdgpath}). Objects are drawn in order: the first one is at the back.
+
+\DescribeMacro{\fdgset}
+\cs{fdgset}\marg{options} sets global options:
+\begin{description}
+\item[\key{scale=}\meta{number}] (default 1) rescales the whole diagram:
+  geometry, stroke widths, dash lengths and pattern motifs. Text keeps its font
+  size; only its anchor point moves.
+\end{description}
+
+\section{Coordinates}
+
+Scene units are points: 1 unit is 1\,pt (times \key{scale}). The web app's
+$y$~axis points \emph{down}, like SVG; the package flips it, so coordinates are
+written exactly as the web app shows them. Angles are in degrees, clockwise on
+screen. Pairs such as \key{center=\{x,y\}} are written \emph{without} a space
+after the comma.
+
+A diagram is drawn at its true size and, being a single box, cannot break
+across pages. If a large diagram seems to vanish, leaving a blank page, it is
+taller than the text block: enlarge the page (e.g.\ with \pkg{geometry}),
+reduce it with \cs{fdgset}\verb|{scale=...}|, or wrap it in
+\verb|\resizebox{\linewidth}{!}{...}|.
+
+\section{Objects}
+
+Every command takes a key--value list, and \emph{every key is optional}: an
+omitted key takes the default listed below. The value groups \key{shape},
+\key{stroke} and \key{fill}, shared by several objects, are described in
+section~\ref{sec:values}.
+
+\subsection{Nodes}
+\DescribeMacro{\fdgnode}
+\cs{fdgnode}\marg{options} draws a vertex glyph.
+
+\begin{keys}
+center    & \verb|{x,y}| & \verb|{0,0}| \\
+shape     & see \S\ref{sec:values} & \texttt{ellipse}, 8\,$\times$\,8 \\
+stroke    & see \S\ref{sec:values} & 1\,pt solid black \\
+fill      & see \S\ref{sec:values} & \verb|{none}| \\
+direction & rotation in degrees & 0 \\
+\end{keys}
+
+\subsection{Edges}
+\DescribeMacro{\fdgedge}
+\cs{fdgedge}\marg{options} draws a line from \key{start} to \key{end}.
+
+\begin{keys}
+start, end   & \verb|{x,y}| & \verb|{0,0}| \\
+curvature    & \verb|{arc, sagitta=|$s$\verb|}| or\newline
+               \verb|{bezier, startTangent={|$\alpha$\verb|,|$\ell$\verb|},|
+               \verb|endTangent={|$\alpha$\verb|,|$\ell$\verb|}}|
+             & \verb|{arc, sagitta=0}| \\
+angle        & rotation of a loop, in degrees & 0 \\
+lineType     & \verb|{straight}|, \verb|{wavy, ...}| or \verb|{springy, ...}|
+             & \verb|{straight}| \\
+stroke       & see \S\ref{sec:values} & 1\,pt solid black \\
+multiplicity & \verb|{single}| or \verb|{double, spacing=|$d$\verb|}|
+             & \verb|{single}|, $d=3$ \\
+markers      & list of marker groups, \verb|{ {...}, {...} }| & none \\
+\end{keys}
+
+A zero sagitta gives a straight segment, any other value a circular arc
+bulging by $s$ points. A Bézier edge leaves \key{start} at angle $\alpha$ with
+control arm $\ell$, and likewise reaches \key{end}. An edge whose start and end
+coincide and whose sagitta is not zero is a \emph{loop}, a full circle through
+that point, rotated by \key{angle}.
+
+The modulated line types take these keys (the wavelength is adjusted so that a
+whole number of periods fits between the two end phases):
+
+\begin{keys}
+amplitude              & \key{wavy}: wave amplitude & 8 \\
+amplitudeX, amplitudeY & \key{springy}: coil amplitudes & 10, 10 \\
+wavelength             & period length & 20 \\
+phaseStart, phaseEnd   & phase at each end, in degrees & 180, 0 \\
+\end{keys}
+
+Each marker group draws a glyph along the edge:
+
+\begin{keys}
+position        & percentage of the edge length ($<0$ or $>100$: straight on, beyond the end) & 50 \\
+shape           & see \S\ref{sec:values} & \texttt{arrow}, 9\,$\times$\,6 \\
+stroke          & see \S\ref{sec:values} & \verb|{none}| \\
+fill            & see \S\ref{sec:values} & solid black \\
+orientToTangent & \texttt{true} or \texttt{false} & \texttt{true} \\
+angleOffset     & extra rotation, in degrees & 0 \\
+shiftX, shiftY  & offset in points & 0, 0 \\
+\end{keys}
+
+\begin{example}
+\fdgversion{2.0}
+\feyndrawgram{
+  \fdgedge{ start={0,0}, end={100,0},
+    curvature={arc, sagitta=25},
+    markers={ {position=50} } }
+  \fdgedge{ start={0,0}, end={100,0},
+    curvature={arc, sagitta=-25},
+    lineType={springy, amplitudeX=2.5,
+              amplitudeY=2.5, wavelength=7} }
+  \fdgedge{ start={115,0}, end={115,0},
+    curvature={arc, sagitta=18}, angle=90,
+    multiplicity={double, spacing=2},
+    stroke={color=cc0000} }
+}
+\end{example}
+
+\subsection{Texts}
+\DescribeMacro{\fdgtext}
+\cs{fdgtext}\marg{options} places a label, whose \key{content} is typeset by the
+document in its own font.
+
+The web app writes a source-code label exactly as it was typed, with the size
+and color of the document. A MathJax label also carries its \key{fontSize} and
+\key{color}; the packages its commands need (\pkg{amsmath}, \pkg{amssymb},
+\dots) must be loaded by the document.
+
+\begin{keys}
+position      & \verb|{x,y}| & \verb|{0,0}| \\
+align         & \verb|{|$X$\verb|,|$Y$\verb|}|, $X\in\{$\texttt{left},
+                \texttt{center}, \texttt{right}$\}$, $Y\in\{$\texttt{top},
+                \texttt{center}, \texttt{bottom}$\}$ & \verb|{center,center}| \\
+content       & \TeX\ code & empty \\
+fontSize      & size of \key{content}, in points & the document's \\
+color         & color of \key{content}, \texttt{RRGGBB} or \texttt{RRGGBBAA}
+              & the document's \\
+\end{keys}
+
+\subsection{Filled paths}
+\DescribeMacro{\fdgpath}
+\cs{fdgpath}\marg{options} fills the region enclosed by a chain of edges. It
+has no outline: the edges are drawn separately.
+
+\begin{keys}
+fill  & see \S\ref{sec:values} & \verb|{none}| \\
+edges & list of member groups, \verb|{ {...}, {...} }| & none \\
+\end{keys}
+
+A member group carries a copy of an edge's geometry (\key{start}, \key{end},
+\key{curvature}, \key{angle}, \key{lineType}) and \verb|reversed=true| when the
+chain walks it from end to start.
+
+\begin{example}
+\fdgversion{2.0}
+\feyndrawgram{
+  \fdgpath{ fill={pattern=lines, color=000000,
+                  size=0.5, spacing=4, angle=45},
+    edges={ {start={0,0}, end={100,0},
+             curvature={arc, sagitta=20}},
+            {start={0,0}, end={100,0},
+             curvature={arc, sagitta=-20},
+             reversed=true} } }
+  \fdgedge{ start={0,0}, end={100,0},
+            curvature={arc, sagitta=20} }
+  \fdgedge{ start={0,0}, end={100,0},
+            curvature={arc, sagitta=-20} }
+}
+\end{example}
+
+\section{Value groups}\label{sec:values}
+
+\paragraph{Colors} are hexadecimal \texttt{RRGGBB}, or \texttt{RRGGBBAA} with an
+alpha channel (opacity \texttt{AA}/255).
+
+\paragraph{\key{shape}} is \verb|{ellipse, rx=8, ry=8}| or one of
+\texttt{box}, \texttt{otimes}, \texttt{ocross}, \texttt{odot}, \texttt{cross},
+\texttt{boxcross}, \texttt{arrow}, followed by \verb|width=8, height=8|.
+\texttt{odot} also takes the radius of its centre dot, \verb|dotRadius=1|.
+
+\paragraph{\key{stroke}} is \verb|{none}| or a line:
+
+\begin{keys}
+width      & points & 1 \\
+color      & \texttt{RRGGBB[AA]} & \texttt{000000} \\
+style      & \texttt{solid}, \texttt{dashed}, \texttt{dotted}, \texttt{dashDot}
+           & \texttt{solid} \\
+dashLength & points & 5 \\
+cap        & \texttt{round}, \texttt{square}, \texttt{butt} & \texttt{round} \\
+\end{keys}
+
+\paragraph{\key{fill}} is \verb|{none}|, a solid \verb|{color=RRGGBB[AA]}|, or a
+pattern clipped to the shape:
+
+\begin{keys}
+pattern    & \texttt{lines}, \texttt{crosshatch}, \texttt{dots},
+             \texttt{checkerboard} & --- \\
+color      & motif color & \texttt{ffffff} \\
+background & background color & \texttt{ffffff} \\
+size       & line width, dot diameter or square side, in points & 2 \\
+spacing    & gap between motifs, in points; for \texttt{checkerboard}, side
+             of a cell (at least \key{size}) & 10 \\
+angle      & rotation, in degrees & 0 \\
+\end{keys}
+
+\begin{example}
+\fdgversion{2.0}
+\fdgset{scale=1.5}
+\feyndrawgram{
+  \fdgnode{ center={0,0},
+    shape={otimes, width=12, height=12},
+    fill={color=ffffff} }
+  \fdgnode{ center={25,0},
+    shape={box, width=14, height=14},
+    fill={pattern=dots, color=cc0000,
+          size=2, spacing=2} }
+  \fdgnode{ center={50,0},
+    shape={ellipse, rx=8, ry=8},
+    fill={pattern=crosshatch, color=0000cc,
+          size=0.5, spacing=3, angle=20} }
+  \fdgnode{ center={75,0}, direction=45,
+    shape={box, width=12, height=12},
+    stroke={style=dashed, dashLength=2},
+    fill={color=ffcc3380} }
+}
+\end{example}
+
+\section{Notes}
+
+The package reproduces the web app's geometry in \pkg{pgfmath}, so a diagram
+with many curved or modulated edges takes noticeably longer to compile than a
+picture included as PDF or SVG; it is meant for those who want the diagram to
+live in the source, in the document's own fonts.
+
+Bug reports and the web app's source code:
+\url{https://github.com/mbar02/FeynDrawGram}.
+
+\section{Authors and license}
+
+FeynDrawGram is by Martino Barbieri (concept, design and code), Luigi
+de~Gennaro (concept, documentation and beta testing) and Claude, Anthropic's AI
+model (code and documentation, written with Martino Barbieri).
+
+Copyright \copyright\ 2026 Martino Barbieri. This program is free software:
+you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version~3
+of the License, or (at your option) any later version.
+
+\end{document}

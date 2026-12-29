@@ -27,6 +27,10 @@
  * in the hand-written schema ts/core/objects.ts (the single source of truth).
  *
  * Run:  node build/codegen.mjs        (or: npm run codegen)
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";

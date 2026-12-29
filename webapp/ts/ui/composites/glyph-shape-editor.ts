@@ -10,32 +10,20 @@
  * whose labels swap with the chosen variant. Switching variants preserves
  * the previous dimensions when possible (ellipse rx/ry ↔ width/height of
  * the others) so the user doesn't lose the size they had set.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { GlyphShape } from "../../generated/wasm/engine.js";
-import type { CompositeEditor } from "./types.js";
+import { ARROW_SHAPE, ODOT_DOT_RADIUS } from "../../core/defaults.js";
+import { CompositeEditor, toKind, type Change } from "./composite-editor.js";
+import { compositeRow, numberRow } from "./controls.js";
 import { iconSelect } from "./icon-select.js";
-import {
-  compositeContainer,
-  compositeRow,
-  numberInput,
-  readNumber,
-} from "./controls.js";
 
 /** Tag of the GlyphShape union; the `kind` discriminant string. */
 type Kind = GlyphShape["kind"];
-
-/** Variants that carry `width` / `height` (all except ellipse). */
-const WH_KINDS = [
-  "box",
-  "cross",
-  "otimes",
-  "ocross",
-  "odot",
-  "boxcross",
-  "arrow",
-] as const;
-type WhKind = (typeof WH_KINDS)[number];
 
 const KIND_OPTIONS: ReadonlyArray<{
   value: Kind;
@@ -52,103 +40,63 @@ const KIND_OPTIONS: ReadonlyArray<{
   { value: "arrow", label: "Arrow", icon: "node-arrow" },
 ];
 
-/**
- * Returns a sensible default GlyphShape for the given `kind`, optionally
- * preserving dimensions from a previous value. We use the previous extents
- * (rx/ry → width/height by doubling, and vice versa by halving) so a kind
- * swap doesn't visually jump the size.
- */
-function defaultFor(kind: Kind, prev?: GlyphShape): GlyphShape {
-  // The arrow has a fixed, meaningful aspect ratio (an arrowhead), so it
-  // always defaults to 12×8 pt rather than inheriting another shape's extents.
-  if (kind === "arrow") return { kind: "arrow", width: 12, height: 8 };
-  if (kind === "ellipse") {
-    if (prev && prev.kind !== "ellipse") {
-      return { kind: "ellipse", rx: prev.width / 2, ry: prev.height / 2 };
-    }
-    if (prev && prev.kind === "ellipse") return prev;
-    return { kind: "ellipse", rx: 8, ry: 8 };
+const LENGTH = { min: 0, step: 0.5 };
+
+/** `shape` turned into another kind with the same extents. Only the arrow has
+ *  its own: an arrowhead's proportions are part of its look. */
+function convertedTo(kind: Kind, shape: GlyphShape): GlyphShape {
+  if (kind === "arrow") return ARROW_SHAPE;
+  const { width, height } =
+    shape.kind === "ellipse"
+      ? { width: 2 * shape.rx, height: 2 * shape.ry }
+      : shape;
+  switch (kind) {
+    case "ellipse":
+      return { kind, rx: width / 2, ry: height / 2 };
+    case "odot":
+      return { kind, width, height, dotRadius: ODOT_DOT_RADIUS };
+    default:
+      return { kind, width, height };
   }
-  // width/height variant.
-  if (prev && prev.kind === "ellipse") {
-    return { kind, width: prev.rx * 2, height: prev.ry * 2 } as GlyphShape;
-  }
-  if (prev) {
-    return { kind, width: prev.width, height: prev.height } as GlyphShape;
-  }
-  return { kind, width: 16, height: 16 } as GlyphShape;
 }
 
 export function createGlyphShapeEditor(
   initial: GlyphShape,
-): CompositeEditor<GlyphShape> {
-  const root = compositeContainer();
-  let current: GlyphShape = initial;
-  let listener: ((v: GlyphShape) => void) | null = null;
-
-  const emit = (): void => {
-    if (listener) listener(current);
-  };
-
-  const rebuild = (): void => {
-    root.replaceChildren();
-
-    const kindSel = iconSelect<Kind>(KIND_OPTIONS, current.kind, (v) => {
-      current = defaultFor(v, current);
-      rebuild();
-      emit();
-    });
-    root.appendChild(compositeRow("Kind", kindSel.element));
-
-    if (current.kind === "ellipse") {
-      const rx = numberInput(current.rx, { min: 0, step: 0.5 });
-      rx.addEventListener("change", () => {
-        if (current.kind !== "ellipse") return;
-        current = { ...current, rx: readNumber(rx, current.rx) };
-        emit();
-      });
-      root.appendChild(compositeRow("rx", rx));
-
-      const ry = numberInput(current.ry, { min: 0, step: 0.5 });
-      ry.addEventListener("change", () => {
-        if (current.kind !== "ellipse") return;
-        current = { ...current, ry: readNumber(ry, current.ry) };
-        emit();
-      });
-      root.appendChild(compositeRow("ry", ry));
-      return;
+  onChange: (change: Change<GlyphShape>) => void,
+): HTMLElement {
+  return new CompositeEditor(initial, onChange, (shape, editor) => {
+    const kind = compositeRow(
+      "Kind",
+      iconSelect<Kind>(KIND_OPTIONS, shape.kind, (k) =>
+        editor.rebuild(toKind(k, (current) => convertedTo(k, current))),
+      ),
+    );
+    if (shape.kind === "ellipse") {
+      return [
+        kind,
+        numberRow("rx", shape.rx, LENGTH, (rx) => editor.merge({ rx })),
+        numberRow("ry", shape.ry, LENGTH, (ry) => editor.merge({ ry })),
+      ];
     }
-
-    // width/height variant. Narrowing-safe assertion via the const list.
-    const wh = current as Extract<GlyphShape, { kind: WhKind }>;
-    const w = numberInput(wh.width, { min: 0, step: 0.5 });
-    w.addEventListener("change", () => {
-      if (current.kind === "ellipse") return;
-      current = { ...current, width: readNumber(w, current.width) };
-      emit();
-    });
-    root.appendChild(compositeRow("Width", w));
-
-    const h = numberInput(wh.height, { min: 0, step: 0.5 });
-    h.addEventListener("change", () => {
-      if (current.kind === "ellipse") return;
-      current = { ...current, height: readNumber(h, current.height) };
-      emit();
-    });
-    root.appendChild(compositeRow("Height", h));
-  };
-
-  rebuild();
-
-  return {
-    element: root,
-    getValue: () => current,
-    setValue: (v: GlyphShape) => {
-      current = v;
-      rebuild();
-    },
-    onChange: (cb: (v: GlyphShape) => void) => {
-      listener = cb;
-    },
-  };
+    const rows = [
+      kind,
+      numberRow("Width", shape.width, LENGTH, (width) =>
+        editor.merge({ width }),
+      ),
+      numberRow("Height", shape.height, LENGTH, (height) =>
+        editor.merge({ height }),
+      ),
+    ];
+    if (shape.kind === "odot") {
+      rows.push(
+        numberRow(
+          "Dot radius",
+          shape.dotRadius ?? ODOT_DOT_RADIUS,
+          LENGTH,
+          (dotRadius) => editor.merge({ dotRadius }),
+        ),
+      );
+    }
+    return rows;
+  }).element;
 }

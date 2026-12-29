@@ -23,6 +23,10 @@
  *
  * Notch / safe-area: instead of drawing under the notch, we SHRINK the visible
  * area by applying the safe-area insets as padding on the root container.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 .fdg-app {

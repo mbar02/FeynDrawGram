@@ -11,7 +11,10 @@
  *   - track the active tool and reflect it via aria-pressed;
  *   - resolve labels and register single-key shortcuts;
  *   - notify the rest of the UI via a callback.
- * No drawing logic: that will live in the WASM engine.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { ToolId } from "../types.js";

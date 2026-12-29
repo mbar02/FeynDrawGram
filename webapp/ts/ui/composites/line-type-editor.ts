@@ -7,26 +7,24 @@
  *                               phaseStart, phaseEnd, wavelength }
  *
  * UI: select for kind, then the params for that variant.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { LineType } from "../../generated/wasm/engine.js";
-import type { CompositeEditor } from "./types.js";
 import {
   DEFAULT_LINE_TYPE,
   DEFAULT_SPRINGY,
   DEFAULT_WAVY,
 } from "../../core/defaults.js";
+import { CompositeEditor, toKind, type Change } from "./composite-editor.js";
+import { compositeRow, numberRow } from "./controls.js";
 import { iconSelect } from "./icon-select.js";
-import {
-  compositeContainer,
-  compositeRow,
-  numberInput,
-  readNumber,
-} from "./controls.js";
 
 type Kind = LineType["kind"];
 
-/** Kind options with the matching preset icon (shown in the dropdown). */
 const KIND_OPTIONS: ReadonlyArray<{
   value: Kind;
   label: string;
@@ -37,135 +35,57 @@ const KIND_OPTIONS: ReadonlyArray<{
   { value: "springy", label: "Springy", icon: "line-gluon" },
 ];
 
-/** The neutral look for a kind (shared defaults), as a fresh copy so the
- *  editor never mutates the shared constant when the user tweaks a field. */
-function defaultFor(kind: Kind): LineType {
-  switch (kind) {
-    case "straight":
-      return { ...DEFAULT_LINE_TYPE };
-    case "wavy":
-      return { ...DEFAULT_WAVY };
-    case "springy":
-      return { ...DEFAULT_SPRINGY };
-  }
-}
+/** The neutral look of each kind, used when switching to it. */
+const DEFAULTS: Record<Kind, LineType> = {
+  straight: DEFAULT_LINE_TYPE,
+  wavy:     DEFAULT_WAVY,
+  springy:  DEFAULT_SPRINGY,
+};
+
+const AMPLITUDE = { min: 0, step: 0.5 };
+const PHASE = { step: 0.1 };
+const WAVELENGTH = { min: 0.1, step: 0.5 };
 
 export function createLineTypeEditor(
   initial: LineType,
-): CompositeEditor<LineType> {
-  const root = compositeContainer();
-  let current: LineType = initial;
-  let listener: ((v: LineType) => void) | null = null;
-
-  const emit = (): void => {
-    if (listener) listener(current);
-  };
-
-  const rebuild = (): void => {
-    root.replaceChildren();
-
-    const kindSel = iconSelect<Kind>(KIND_OPTIONS, current.kind, (v) => {
-      current = defaultFor(v);
-      rebuild();
-      emit();
-    });
-    root.appendChild(compositeRow("Kind", kindSel.element));
-
-    if (current.kind === "straight") return;
-
-    if (current.kind === "wavy") {
-      const w = current;
-      const amp = numberInput(w.amplitude, { min: 0, step: 0.5 });
-      const ps = numberInput(w.phaseStart, { step: 0.1 });
-      const pe = numberInput(w.phaseEnd, { step: 0.1 });
-      const wl = numberInput(w.wavelength, { min: 0.1, step: 0.5 });
-      amp.addEventListener("change", () => {
-        if (current.kind !== "wavy") return;
-        current = { ...current, amplitude: readNumber(amp, current.amplitude) };
-        emit();
-      });
-      ps.addEventListener("change", () => {
-        if (current.kind !== "wavy") return;
-        current = {
-          ...current,
-          phaseStart: readNumber(ps, current.phaseStart),
-        };
-        emit();
-      });
-      pe.addEventListener("change", () => {
-        if (current.kind !== "wavy") return;
-        current = { ...current, phaseEnd: readNumber(pe, current.phaseEnd) };
-        emit();
-      });
-      wl.addEventListener("change", () => {
-        if (current.kind !== "wavy") return;
-        current = {
-          ...current,
-          wavelength: readNumber(wl, current.wavelength),
-        };
-        emit();
-      });
-      root.append(
-        compositeRow("Amplitude", amp),
-        compositeRow("Phase start", ps),
-        compositeRow("Phase end", pe),
-        compositeRow("Wavelength", wl),
-      );
-      return;
-    }
-
-    // springy
-    const s = current;
-    const ax = numberInput(s.amplitudeX, { min: 0, step: 0.5 });
-    const ay = numberInput(s.amplitudeY, { min: 0, step: 0.5 });
-    const ps = numberInput(s.phaseStart, { step: 0.1 });
-    const pe = numberInput(s.phaseEnd, { step: 0.1 });
-    const wl = numberInput(s.wavelength, { min: 0.1, step: 0.5 });
-    ax.addEventListener("change", () => {
-      if (current.kind !== "springy") return;
-      current = { ...current, amplitudeX: readNumber(ax, current.amplitudeX) };
-      emit();
-    });
-    ay.addEventListener("change", () => {
-      if (current.kind !== "springy") return;
-      current = { ...current, amplitudeY: readNumber(ay, current.amplitudeY) };
-      emit();
-    });
-    ps.addEventListener("change", () => {
-      if (current.kind !== "springy") return;
-      current = { ...current, phaseStart: readNumber(ps, current.phaseStart) };
-      emit();
-    });
-    pe.addEventListener("change", () => {
-      if (current.kind !== "springy") return;
-      current = { ...current, phaseEnd: readNumber(pe, current.phaseEnd) };
-      emit();
-    });
-    wl.addEventListener("change", () => {
-      if (current.kind !== "springy") return;
-      current = { ...current, wavelength: readNumber(wl, current.wavelength) };
-      emit();
-    });
-    root.append(
-      compositeRow("Amplitude X", ax),
-      compositeRow("Amplitude Y", ay),
-      compositeRow("Phase start", ps),
-      compositeRow("Phase end", pe),
-      compositeRow("Wavelength", wl),
+  onChange: (change: Change<LineType>) => void,
+): HTMLElement {
+  return new CompositeEditor(initial, onChange, (lt, editor) => {
+    const kind = compositeRow(
+      "Kind",
+      iconSelect<Kind>(KIND_OPTIONS, lt.kind, (k) =>
+        editor.rebuild(toKind(k, () => DEFAULTS[k])),
+      ),
     );
-  };
+    if (lt.kind === "straight") return [kind];
 
-  rebuild();
-
-  return {
-    element: root,
-    getValue: () => current,
-    setValue(v) {
-      current = v;
-      rebuild();
-    },
-    onChange(handler) {
-      listener = handler;
-    },
-  };
+    const amplitudes =
+      lt.kind === "wavy"
+        ? [
+            numberRow("Amplitude", lt.amplitude, AMPLITUDE, (amplitude) =>
+              editor.merge({ amplitude }),
+            ),
+          ]
+        : [
+            numberRow("Amplitude X", lt.amplitudeX, AMPLITUDE, (amplitudeX) =>
+              editor.merge({ amplitudeX }),
+            ),
+            numberRow("Amplitude Y", lt.amplitudeY, AMPLITUDE, (amplitudeY) =>
+              editor.merge({ amplitudeY }),
+            ),
+          ];
+    return [
+      kind,
+      ...amplitudes,
+      numberRow("Phase start", lt.phaseStart, PHASE, (phaseStart) =>
+        editor.merge({ phaseStart }),
+      ),
+      numberRow("Phase end", lt.phaseEnd, PHASE, (phaseEnd) =>
+        editor.merge({ phaseEnd }),
+      ),
+      numberRow("Wavelength", lt.wavelength, WAVELENGTH, (wavelength) =>
+        editor.merge({ wavelength }),
+      ),
+    ];
+  }).element;
 }

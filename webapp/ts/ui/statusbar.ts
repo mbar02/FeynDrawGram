@@ -3,6 +3,10 @@
  * -----------------------------------------------------------------------------
  * Exposes simple methods to write into the status bar fields. It does not know
  * the data source: the caller (main.ts) passes ready-made values.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../core/geometry.js";

@@ -34,6 +34,10 @@
  *
  * v1 ids ("edge_1778…") are preserved; they can't collide with new "kind#N"
  * ids, so the id generator needs no special care.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type {
@@ -48,6 +52,7 @@ import type {
   Stroke,
 } from "../generated/wasm/engine.js";
 import { WAVE_PHASE_START } from "../core/defaults.js";
+import { directionDeg, toDeg } from "../core/geometry.js";
 
 /* -------------------------------------------------------------------------- */
 /* The v1 document shape (only the fields the converter reads)                */
@@ -163,7 +168,7 @@ function convertEdge(e: V1Edge): SceneObject {
   // endpoints; the loop orientation lives on `edge.angle` (see below).
   let sagitta = curvature;
   // OPEN edge: angle = chord orientation (the backup the engine keeps in sync).
-  let edgeAngle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+  let edgeAngle = directionDeg({ x: x1, y: y1 }, { x: x2, y: y2 });
   const chord = Math.hypot(x2 - x1, y2 - y1);
   if (chord < 0.1) {
     x2 = x1;
@@ -176,7 +181,7 @@ function convertEdge(e: V1Edge): SceneObject {
     // up). v2's loop `angle` is degrees with 0 = center up, related by
     // angle = tadpoleAngle + 90deg (so the default -PI/2 maps to 0, unchanged).
     const tad = e.tadpoleAngle ?? -Math.PI / 2;
-    edgeAngle = ((tad + Math.PI / 2) * 180) / Math.PI;
+    edgeAngle = toDeg(tad) + 90;
   }
 
   const curv: Curvature = { kind: "arc", sagitta };

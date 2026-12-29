@@ -14,6 +14,10 @@
  * The build reads this constant too: codegen appends `?v=<APP_VERSION>` to the
  * css/js URLs in the generated index.html, so releasing a new version makes
  * every browser re-fetch the libraries instead of serving stale cache.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /** Current application + file-format version (major.minor as a float). */

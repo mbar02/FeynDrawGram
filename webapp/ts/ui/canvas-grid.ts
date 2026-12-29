@@ -36,12 +36,15 @@
  * Independence from snap: this file only DRAWS. The snap engine reads
  * grid steps from ViewState and computes its own targets without going
  * through the DOM. The page rect is not a snap target.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
+import { svgElement } from "./svg.js";
 import type { Point } from "../core/geometry.js";
 import type { ViewState } from "./view-state.js";
-
-const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Stable ids for the two <pattern> definitions in <defs>. */
 const FINE_PATTERN_ID = "fdg-grid-fine";
@@ -61,12 +64,6 @@ export class CanvasGrid {
   private readonly coarsePath: SVGPathElement;
   private readonly finePattern: SVGPatternElement;
   private readonly coarsePattern: SVGPatternElement;
-
-  private readonly unsubscribeViewState: () => void;
-  /** ResizeObserver on the <svg> catches every size change of the canvas —
-   *  window resize, side panel open/close, toolbar collapse, etc. The plain
-   *  `window.resize` event misses internal layout changes. */
-  private readonly resizeObserver: ResizeObserver;
 
   constructor(
     private readonly svg: SVGSVGElement,
@@ -89,7 +86,7 @@ export class CanvasGrid {
     // grid. The coarse grid wins at intersections (visual hierarchy), and
     // both grids sit on top of the page so the page itself looks like a
     // clean rectangle below a ruled surface.
-    this.pageRect = document.createElementNS(SVG_NS, "rect");
+    this.pageRect = svgElement("rect");
     this.pageRect.id = "fdg-pageRect";
     // x/y/width/height are set in update() from the current page size.
     // White fill matches what a printed page looks like, with a faint
@@ -99,9 +96,9 @@ export class CanvasGrid {
     this.pageRect.style.stroke = "var(--fdg-color-page-border, #c0c0c0)";
     this.pageRect.setAttribute("stroke-width", "1");
 
-    this.fineRect = document.createElementNS(SVG_NS, "rect");
+    this.fineRect = svgElement("rect");
     this.fineRect.setAttribute("fill", `url(#${FINE_PATTERN_ID})`);
-    this.coarseRect = document.createElementNS(SVG_NS, "rect");
+    this.coarseRect = svgElement("rect");
     this.coarseRect.setAttribute("fill", `url(#${COARSE_PATTERN_ID})`);
 
     // The whole background layer is decorative — never intercept pointer
@@ -112,20 +109,12 @@ export class CanvasGrid {
     this.gridGroup.appendChild(this.fineRect);
     this.gridGroup.appendChild(this.coarseRect);
 
-    this.unsubscribeViewState = this.viewState.subscribe(() => this.update());
-    this.resizeObserver = new ResizeObserver(() => this.update());
-    this.resizeObserver.observe(this.svg);
+    this.viewState.subscribe(() => this.update());
+    // Catches every size change of the canvas (window, side panel, toolbar);
+    // the plain `window.resize` event misses internal layout changes.
+    new ResizeObserver(() => this.update()).observe(this.svg);
 
     this.update();
-  }
-
-  /** Detaches every listener and clears the group. */
-  destroy(): void {
-    this.unsubscribeViewState();
-    this.resizeObserver.disconnect();
-    this.finePattern.remove();
-    this.coarsePattern.remove();
-    this.gridGroup.replaceChildren();
   }
 
   /* ------------------------------------------------------------------------ */
@@ -245,7 +234,7 @@ export class CanvasGrid {
 function ensureDefs(svg: SVGSVGElement): SVGDefsElement {
   let defs = svg.querySelector<SVGDefsElement>(":scope > defs");
   if (!defs) {
-    defs = document.createElementNS(SVG_NS, "defs");
+    defs = svgElement("defs");
     svg.insertBefore(defs, svg.firstChild);
   }
   return defs;
@@ -263,19 +252,18 @@ function createGridPattern(id: string): {
   pattern: SVGPatternElement;
   path: SVGPathElement;
 } {
-  const pat = document.createElementNS(SVG_NS, "pattern");
-  pat.setAttribute("id", id);
-  pat.setAttribute("patternUnits", "userSpaceOnUse");
-  pat.setAttribute("x", "0");
-  pat.setAttribute("y", "0");
+  const pat = svgElement("pattern", {
+    id,
+    patternUnits: "userSpaceOnUse",
+    x: 0,
+    y: 0,
+  });
   // width/height set later by setPatternSize.
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("fill", "none");
+  const path = svgElement("path", { "fill": "none", "stroke-width": 1 });
   // CSS variables resolve in the `style` attribute, NOT in the presentational
   // `stroke` attribute — so we set stroke via style. This keeps the grid
   // color theme-aware (light/dark mode swap --fdg-color-grid).
   path.style.stroke = "var(--fdg-color-grid)";
-  path.setAttribute("stroke-width", "1");
   pat.appendChild(path);
   return { pattern: pat, path };
 }

@@ -1,7 +1,9 @@
 /* =============================================================================
  * ui/tools/select-tool.ts — Click and rubber-band selection
  * -----------------------------------------------------------------------------
- * Four interactions, distinguished by what the pointer-down lands on and
+ * Double click on an object → show its properties (`editSelection`).
+ *
+ * Four more interactions, distinguished by what the pointer-down lands on and
  * whether the user drags:
  *
  *   - Plain click on an object → select just that one.
@@ -59,38 +61,52 @@
  * (large) bbox without touching the stroke. Acceptable — and intuitive —
  * for a crossing selection; a true per-geometry test can replace it later
  * if needed.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Point } from "../../core/geometry.js";
+import { directionDeg, rotateAround, type Point } from "../../core/geometry.js";
 import type { Scene, SceneObject } from "../../generated/wasm/engine.js";
 import type { ToolHandler } from "../canvas-input.js";
 import type { WasmSelectionModel } from "../wasm-selection.js";
 import type { HandleDragController } from "../handles/drag.js";
 import type { HandleOverlay } from "../handles/overlay.js";
 import {
+  boxAround,
+  boxCenter,
+  boxContains,
+  boxCorners,
+  boxesOverlap,
+  screenCorners,
+  transformPoints,
+} from "../bounds.js";
+import {
   applyResize,
   applyRotate,
-  boxCenter,
-  boxCorners,
+  applyTranslate,
   collectTransformTargets,
-  rotatePoint,
   scalePoint,
   selectionVisualBox,
 } from "../handles/transform.js";
-import { computeSnap } from "../snap/index.js";
+import { toggled } from "../id-set.js";
+import { snapPointsOf, snapTranslation } from "../snap/index.js";
 import type { SnapContext, SnapStore } from "../snap/index.js";
-import { mapsToObjects } from "../svg-renderer.js";
+import {
+  capturePointer,
+  clientToScene,
+  releasePointer,
+  setAttributes,
+  svgElement,
+} from "../svg.js";
 import type { ViewState, ViewStateData } from "../view-state.js";
-
-const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Minimum displacement (scene units) before a click becomes a drag. */
 const DRAG_THRESHOLD = 2;
 
 /** Below this box extent (scene units) a resize axis is left unscaled. */
 const XFORM_EPS = 1e-6;
-
-type EdgeObject = Extract<SceneObject, { type: "edge" }>;
 
 /** Arrow-key nudge step (scene units = pt): 1 pt with no grid snap, else the
  *  active grid snap step. */
@@ -104,22 +120,6 @@ function nudgeStep(v: ViewStateData): number {
       return 1;
   }
 }
-
-/**
- * Snapshot of the position data needed to translate a single scene object.
- * Captured once at drag-start; updates are always "snapshot + delta" to keep
- * the behaviour of the undo engine correct (backward patch captured on first
- * touch inside the gesture).
- */
-type ObjMoveSnap =
-  | { type: "node"; id: string; center: { x: number; y: number } }
-  | {
-      type: "edge";
-      id: string;
-      start: { x: number; y: number };
-      end: { x: number; y: number };
-    }
-  | { type: "text"; id: string; position: { x: number; y: number } };
 
 export class SelectTool implements ToolHandler {
   readonly id = "select" as const;
@@ -140,12 +140,11 @@ export class SelectTool implements ToolHandler {
   private objMove: {
     /** RAW (unsnapped) scene point at pointer-down: the cursor-delta origin. */
     rawAnchor: Point;
-    /** The dragged object's snap ANCHOR at pointer-down (edge start, node
-     *  centre, text/path anchor). This is the point fed to the snap engine as
-     *  the move proceeds, so the OBJECT — not the click point — snaps. */
-    refAnchor: Point;
-    /** Position snapshots of every object to move; constant throughout drag. */
-    snapshots: ObjMoveSnap[];
+    /** The snap points of the dragged objects at pointer-down. These are what
+     *  the snap engine moves, so the OBJECTS — not the click point — snap. */
+    snapPoints: Point[];
+    /** Every object to move, as it was at pointer-down (path → its edges). */
+    objs: SceneObject[];
     /** True once the pointer passed DRAG_THRESHOLD and beginGesture ran. */
     gestureStarted: boolean;
     /**
@@ -183,34 +182,35 @@ export class SelectTool implements ToolHandler {
     /** Per-drag snap context: a whole-object move suppresses the moved objects
      *  so they snap only to the OTHER, fixed objects (+ grid). */
     private readonly snapContext: SnapContext,
-    /** Snap store + view state, so a drag can snap the moved object's ANCHOR
-     *  (not the click point) and an arrow-key nudge can read the grid step. */
+    /** Snap store + view state, so a drag can snap the moved objects' own
+     *  points (not the click point) and an arrow-key nudge can read the grid step. */
     private readonly snapStore: SnapStore,
     private readonly viewState: ViewState,
     /** Handle overlay — its transform box gives the corner handles, and we
      *  feed it the live frame while a resize/rotate drag is in progress. */
     private readonly overlay: HandleOverlay,
+    /** Shows the properties of the selected objects. */
+    private readonly editSelection: () => void,
   ) {}
 
   onPointerDown(p: Point, ev: PointerEvent): void {
-    // Plain left button only. Skip non-left buttons AND any Ctrl-held press:
-    // on macOS, Control+left-click is a secondary (context-menu) click — it
-    // arrives as `button === 0` with `ctrlKey === true` and is followed by a
-    // contextmenu/pointercancel instead of a clean pointerup, which otherwise
+    // Skip any Ctrl-held press: on macOS, Control+left-click is a secondary
+    // (context-menu) click — it arrives as `button === 0` with
+    // `ctrlKey === true` and is followed by a contextmenu/pointercancel instead of a clean pointerup, which otherwise
     // started a rubber-band that never selected and left an inert rectangle
     // stuck on the canvas. (pointercancel is also handled now as a safety net.)
-    if (ev.button !== 0 || ev.ctrlKey) return;
+    if (ev.ctrlKey) return;
 
     // Handle drags take priority: a click on a handle circle must not start
     // rubber-band selection or change the selection.
     if (this.dragController.tryStartDrag(p, ev)) {
-      try { this.svg.setPointerCapture(ev.pointerId); } catch { /* ok */ }
+      capturePointer(this.svg, ev);
       return;
     }
 
     // Transform-box corner: start a resize/rotate of the whole selection.
     if (this.tryStartTransform(ev)) {
-      try { this.svg.setPointerCapture(ev.pointerId); } catch { /* ok */ }
+      capturePointer(this.svg, ev);
       return;
     }
 
@@ -219,11 +219,7 @@ export class SelectTool implements ToolHandler {
     if (id !== null) {
       if (ev.shiftKey) {
         // Shift-toggle: immediate, never starts a drag.
-        const current = this.scene.getSelection();
-        const next = current.includes(id)
-          ? current.filter((x) => x !== id)
-          : [...current, id];
-        this.selection.select(next);
+        this.selection.select(toggled(this.scene.getSelection(), [id]));
         return;
       }
 
@@ -235,29 +231,26 @@ export class SelectTool implements ToolHandler {
       if (!inMultiSel) {
         this.selection.select([id]);
       }
-      const rawAnchor = this.clientToSceneRaw(ev.clientX, ev.clientY);
+      const objs = collectTransformTargets(
+        this.scene,
+        inMultiSel ? currentSel : [id],
+      );
       this.objMove = {
-        rawAnchor,
-        refAnchor: this.objectAnchor(id) ?? rawAnchor,
-        snapshots: this.captureSnapshots(inMultiSel ? currentSel : [id]),
+        rawAnchor: this.rawPoint(ev),
+        snapPoints: snapPointsOf(objs, this.viewState.get(), this.scene),
+        objs,
         gestureStarted: false,
         pendingSelectSingle: inMultiSel ? id : null,
       };
-      try { this.svg.setPointerCapture(ev.pointerId); } catch { /* ok */ }
+      capturePointer(this.svg, ev);
       return;
     }
 
     // Empty canvas: start a rubber-band. Anchor in UNSNAPPED scene coords.
-    const anchor = this.clientToSceneRaw(ev.clientX, ev.clientY);
+    const anchor = this.rawPoint(ev);
     const rectEl = this.makeRubberBandRect(anchor);
     this.ghost.appendChild(rectEl);
-    try {
-      this.svg.setPointerCapture(ev.pointerId);
-    } catch {
-      // Capture may fail under unusual circumstances (e.g. the pointer is
-      // already captured by something else). Continue without it; the drag
-      // still works, it just stops at pointer-up over the SVG.
-    }
+    capturePointer(this.svg, ev);
     this.rubber = {
       anchor,
       baseSelection: this.scene.getSelection(),
@@ -276,45 +269,51 @@ export class SelectTool implements ToolHandler {
       return;
     }
     if (this.objMove !== null) {
-      // The cursor delta is RAW (unsnapped) — snapping happens on the object's
-      // anchor below, not on the pointer.
-      const raw = this.clientToSceneRaw(ev.clientX, ev.clientY);
-      const rdx = raw.x - this.objMove.rawAnchor.x;
-      const rdy = raw.y - this.objMove.rawAnchor.y;
+      // The cursor delta is RAW (unsnapped) — snapping happens on the objects'
+      // own points below, not on the pointer.
+      const raw = this.rawPoint(ev);
+      const by = {
+        x: raw.x - this.objMove.rawAnchor.x,
+        y: raw.y - this.objMove.rawAnchor.y,
+      };
       if (
         !this.objMove.gestureStarted &&
-        Math.hypot(rdx, rdy) >= DRAG_THRESHOLD
+        Math.hypot(by.x, by.y) >= DRAG_THRESHOLD
       ) {
         this.scene.beginGesture();
         this.objMove.gestureStarted = true;
         // Moving whole objects: suppress them all from snap (they translate
         // rigidly together), so the block snaps only to FIXED objects + grid.
-        this.snapContext.beginDrag(this.objMove.snapshots.map((s) => s.id));
+        this.snapContext.beginDrag(this.objMove.objs.map((o) => o.id));
       }
       if (this.objMove.gestureStarted) {
-        const d = this.snappedDelta(
-          this.objMove.refAnchor,
-          rdx,
-          rdy,
-          ev.altKey,
-        );
-        this.applyTranslation(this.objMove.snapshots, d.x, d.y);
+        // Alt bypasses snap.
+        const d = ev.altKey
+          ? by
+          : snapTranslation(
+              this.objMove.snapPoints,
+              by,
+              this.viewState.get(),
+              this.snapStore,
+              this.snapContext,
+            );
+        for (const o of this.objMove.objs) applyTranslate(this.scene, o, d);
       }
       return;
     }
     if (this.rubber === null) return;
-    const cursor = this.clientToSceneRaw(ev.clientX, ev.clientY);
+    const cursor = this.rawPoint(ev);
     this.updateRubberBandRect(this.rubber.rectEl, this.rubber.anchor, cursor);
   }
 
   onPointerUp(_p: Point, ev: PointerEvent): void {
     if (this.dragController.isDragging()) {
-      try { this.svg.releasePointerCapture(ev.pointerId); } catch { /* ok */ }
-      this.dragController.commitDrag();
+      releasePointer(this.svg, ev);
+      this.dragController.endDrag();
       return;
     }
     if (this.xform !== null) {
-      try { this.svg.releasePointerCapture(ev.pointerId); } catch { /* ok */ }
+      releasePointer(this.svg, ev);
       this.scene.endGesture();
       this.snapContext.clear();
       this.overlay.setActiveFrame(null);
@@ -322,7 +321,7 @@ export class SelectTool implements ToolHandler {
       return;
     }
     if (this.objMove !== null) {
-      try { this.svg.releasePointerCapture(ev.pointerId); } catch { /* ok */ }
+      releasePointer(this.svg, ev);
       if (this.objMove.gestureStarted) {
         this.scene.endGesture();
         this.snapContext.clear();
@@ -334,17 +333,13 @@ export class SelectTool implements ToolHandler {
       return;
     }
     if (this.rubber === null) return;
-    const cursor = this.clientToSceneRaw(ev.clientX, ev.clientY);
+    const cursor = this.rawPoint(ev);
     const { anchor, baseSelection, shiftHeld } = this.rubber;
 
     // Tear down the visual rect first so a thrown exception in selection
     // logic can't leave a ghost rect behind.
     this.rubber.rectEl.remove();
-    try {
-      this.svg.releasePointerCapture(ev.pointerId);
-    } catch {
-      // Capture might have already been released — ignore.
-    }
+    releasePointer(this.svg, ev);
     this.rubber = null;
 
     // Tiny rect: treat as background click. Replaces selection with empty
@@ -366,8 +361,18 @@ export class SelectTool implements ToolHandler {
     // Walk every rendered scene-object group, compare its bounding box
     // against the selection rect in screen space.
     const hits = this.objectsHitBy(anchor, cursor, contain);
-    const next = shiftHeld ? toggleSelection(baseSelection, hits) : hits;
+    const next = shiftHeld ? toggled(baseSelection, hits) : hits;
     this.selection.select(next);
+  }
+
+  /**
+   * The first click has already selected what is under the pointer, or cleared
+   * the selection on empty canvas. Relying on it (and not on the event target)
+   * makes a double click on a handle of the object work too.
+   */
+  onDoubleClick(ev: MouseEvent): void {
+    if (ev.shiftKey || this.scene.getSelection().length === 0) return;
+    this.editSelection();
   }
 
   /**
@@ -394,10 +399,10 @@ export class SelectTool implements ToolHandler {
     ) {
       return false;
     }
-    const snaps = this.captureSnapshots(this.scene.getSelection());
-    if (snaps.length === 0) return false;
+    const objs = collectTransformTargets(this.scene, this.scene.getSelection());
+    if (objs.length === 0) return false;
     this.scene.beginGesture();
-    this.applyTranslation(snaps, dx, dy);
+    for (const o of objs) applyTranslate(this.scene, o, { x: dx, y: dy });
     this.scene.endGesture();
     return true;
   }
@@ -416,9 +421,7 @@ export class SelectTool implements ToolHandler {
   /** Aborts any in-progress handle-drag / move / rubber-band and clears its
    *  transient state (shared by onDeactivate and onPointerCancel). */
   private abortGesture(): void {
-    if (this.dragController.isDragging()) {
-      this.dragController.cancelDrag();
-    }
+    this.dragController.endDrag();
     if (this.xform !== null) {
       this.scene.endGesture();
       this.snapContext.clear();
@@ -443,35 +446,26 @@ export class SelectTool implements ToolHandler {
   /* ------------------------------------------------------------------------ */
 
   /**
-   * Client → scene without going through the snap engine. Required for the
-   * rubber-band, whose corners must not snap (else the rectangle would
-   * jump between snap targets and become unusable).
+   * The pointer in scene coordinates WITHOUT snap. Required for the rubber
+   * band, whose corners must not jump between snap targets, and for a move,
+   * which snaps the object rather than the pointer.
    */
-  private clientToSceneRaw(clientX: number, clientY: number): Point {
-    const ctm = this.sceneGroup.getScreenCTM();
-    if (!ctm) return { x: 0, y: 0 };
-    const pt = this.svg.createSVGPoint();
-    pt.x = clientX;
-    pt.y = clientY;
-    const local = pt.matrixTransform(ctm.inverse());
-    return { x: local.x, y: local.y };
+  private rawPoint(ev: PointerEvent): Point {
+    return clientToScene(this.sceneGroup, ev.clientX, ev.clientY);
   }
 
   /** Creates the live rubber-band SVG <rect>, anchored at `anchor`. */
   private makeRubberBandRect(anchor: Point): SVGRectElement {
-    const r = document.createElementNS(SVG_NS, "rect");
-    r.setAttribute("x", String(anchor.x));
-    r.setAttribute("y", String(anchor.y));
-    r.setAttribute("width", "0");
-    r.setAttribute("height", "0");
-    r.setAttribute(
-      "fill",
-      "var(--fdg-color-accent-soft, rgba(76,139,245,0.18))",
-    );
-    r.setAttribute("stroke", "var(--fdg-color-accent, #2f6fe0)");
-    r.setAttribute("stroke-width", "1");
-    r.setAttribute("pointer-events", "none");
-    return r;
+    return svgElement("rect", {
+      "x":              anchor.x,
+      "y":              anchor.y,
+      "width":          0,
+      "height":         0,
+      "fill":           "var(--fdg-color-accent-soft, rgba(76,139,245,0.18))",
+      "stroke":         "var(--fdg-color-accent, #2f6fe0)",
+      "stroke-width":   1,
+      "pointer-events": "none",
+    });
   }
 
   /**
@@ -486,14 +480,12 @@ export class SelectTool implements ToolHandler {
     anchor: Point,
     cursor: Point,
   ): void {
-    const x = Math.min(anchor.x, cursor.x);
-    const y = Math.min(anchor.y, cursor.y);
-    const w = Math.abs(cursor.x - anchor.x);
-    const h = Math.abs(cursor.y - anchor.y);
-    el.setAttribute("x", String(x));
-    el.setAttribute("y", String(y));
-    el.setAttribute("width", String(w));
-    el.setAttribute("height", String(h));
+    setAttributes(el, {
+      x:      Math.min(anchor.x, cursor.x),
+      y:      Math.min(anchor.y, cursor.y),
+      width:  Math.abs(cursor.x - anchor.x),
+      height: Math.abs(cursor.y - anchor.y),
+    });
     // Solid = contain (drag downward), dashed = intersect (drag upward).
     const contain = cursor.y > anchor.y;
     if (contain) {
@@ -520,75 +512,24 @@ export class SelectTool implements ToolHandler {
     const sceneCtm = this.sceneGroup.getScreenCTM();
     if (sceneCtm === null) return [];
 
-    // Selection rect → screen AABB. Four corners cover any (future) rotation
-    // of the scene group; today it is a plain scale+translate.
-    const sel = this.cornersToScreenAABB(
-      [
-        { x: anchor.x, y: anchor.y },
-        { x: cursor.x, y: anchor.y },
-        { x: cursor.x, y: cursor.y },
-        { x: anchor.x, y: cursor.y },
-      ],
-      sceneCtm,
-    );
+    // The corners cover any (future) rotation of the scene group; today it is
+    // a plain scale + translate.
+    const band = boxAround([anchor, cursor])!;
+    const selected = boxAround(transformPoints(boxCorners(band), sceneCtm))!;
 
     const ids: string[] = [];
     const groups = this.sceneGroup.querySelectorAll<SVGGraphicsElement>(
       "[data-id]",
     );
     for (const group of groups) {
-      const id = group.getAttribute("data-id");
-      if (id === null) continue;
-      const box = this.screenBBox(group);
+      const box = boxAround(screenCorners(group));
       if (box === null) continue;
-      const ok = contain ? aabbContains(sel, box) : aabbOverlaps(sel, box);
-      if (ok) ids.push(id);
+      const hit = contain
+        ? boxContains(selected, box)
+        : boxesOverlap(selected, box);
+      if (hit) ids.push(group.getAttribute("data-id")!);
     }
     return ids;
-  }
-
-  /**
-   * The on-screen axis-aligned bounding box of a rendered element: its local
-   * `getBBox()` corners pushed through its own `getScreenCTM()`. Returns null
-   * when the element has no geometry or isn't laid out yet (defensive).
-   */
-  private screenBBox(el: SVGGraphicsElement): AABB | null {
-    let bb: DOMRect;
-    try {
-      bb = el.getBBox();
-    } catch {
-      return null; // getBBox throws for not-yet-rendered / detached elements.
-    }
-    const ctm = el.getScreenCTM();
-    if (ctm === null) return null;
-    return this.cornersToScreenAABB(
-      [
-        { x: bb.x, y: bb.y },
-        { x: bb.x + bb.width, y: bb.y },
-        { x: bb.x + bb.width, y: bb.y + bb.height },
-        { x: bb.x, y: bb.y + bb.height },
-      ],
-      ctm,
-    );
-  }
-
-  /** Maps corner points through a CTM and returns their screen-space AABB. */
-  private cornersToScreenAABB(corners: Point[], ctm: DOMMatrix): AABB {
-    const sp = this.svg.createSVGPoint();
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const c of corners) {
-      sp.x = c.x;
-      sp.y = c.y;
-      const t = sp.matrixTransform(ctm);
-      if (t.x < minX) minX = t.x;
-      if (t.y < minY) minY = t.y;
-      if (t.x > maxX) maxX = t.x;
-      if (t.y > maxY) maxY = t.y;
-    }
-    return { minX, minY, maxX, maxY };
   }
 
   /* ---- transform box (multi-selection resize / rotate) ------------------- */
@@ -630,13 +571,11 @@ export class SelectTool implements ToolHandler {
     const pivot = ev.shiftKey ? center0 : corners0[(index + 2) % 4]!;
 
     if (ev.altKey) {
-      const raw = this.clientToSceneRaw(ev.clientX, ev.clientY);
-      const a0 = Math.atan2(corner0.y - pivot.y, corner0.x - pivot.x);
-      const a1 = Math.atan2(raw.y - pivot.y, raw.x - pivot.x);
-      const theta = a1 - a0;
-      for (const o of objs) applyRotate(this.scene, o, pivot, theta);
+      const deg =
+        directionDeg(pivot, this.rawPoint(ev)) - directionDeg(pivot, corner0);
+      for (const o of objs) applyRotate(this.scene, o, pivot, deg);
       this.overlay.setActiveFrame(
-        corners0.map((c) => rotatePoint(c, pivot, theta)),
+        corners0.map((c) => rotateAround(c, pivot, deg)),
       );
       return;
     }
@@ -656,142 +595,6 @@ export class SelectTool implements ToolHandler {
       corners0.map((c) => scalePoint(c, pivot, s, s)),
     );
   }
-
-  /**
-   * Fetches position snapshots for every id in the given list. A Path has no
-   * own coordinates, so it contributes the snapshots of its MEMBER EDGES (so
-   * dragging a path translates its outline). The `seen` set dedupes an edge
-   * that is both selected directly and referenced by a selected path.
-   */
-  private captureSnapshots(ids: readonly string[]): ObjMoveSnap[] {
-    const snaps: ObjMoveSnap[] = [];
-    const seen = new Set<string>();
-    const pushEdge = (id: string, e: EdgeObject): void => {
-      if (seen.has(id)) return;
-      seen.add(id);
-      snaps.push({
-        type: "edge", id,
-        start: { x: e.start.x, y: e.start.y },
-        end:   { x: e.end.x,   y: e.end.y   },
-      });
-    };
-    for (const id of ids) {
-      if (seen.has(id)) continue;
-      const raw = this.scene.getObject(id);
-      if (raw == null) continue;
-      const obj = mapsToObjects(raw) as SceneObject;
-      switch (obj.type) {
-        case "node":
-          seen.add(id);
-          snaps.push({
-            type: "node",
-            id,
-            center: { x: obj.center.x, y: obj.center.y },
-          });
-          break;
-        case "edge":
-          pushEdge(id, obj);
-          break;
-        case "text":
-          seen.add(id);
-          snaps.push({
-            type: "text",
-            id,
-            position: { x: obj.position.x, y: obj.position.y },
-          });
-          break;
-        case "path":
-          for (const ref of obj.edges) {
-            const er = this.scene.getObject(ref.id);
-            if (er == null) continue;
-            pushEdge(ref.id, mapsToObjects(er) as EdgeObject);
-          }
-          break;
-      }
-    }
-    return snaps;
-  }
-
-  /**
-   * The point of `id` that should snap while it is dragged: the centre of a
-   * node, the first endpoint of an edge, the anchor of a text, or a path's
-   * first endpoint (its first member edge's start, or end when reversed).
-   * null when the id is unknown or empty.
-   */
-  private objectAnchor(id: string): Point | null {
-    const raw = this.scene.getObject(id);
-    if (raw == null) return null;
-    const obj = mapsToObjects(raw) as SceneObject;
-    switch (obj.type) {
-      case "node":
-        return { x: obj.center.x, y: obj.center.y };
-      case "edge":
-        return { x: obj.start.x, y: obj.start.y };
-      case "text":
-        return { x: obj.position.x, y: obj.position.y };
-      case "path": {
-        const ref = obj.edges[0];
-        if (!ref) return null;
-        const er = this.scene.getObject(ref.id);
-        if (er == null) return null;
-        const e = mapsToObjects(er) as EdgeObject;
-        return ref.reversed
-          ? { x: e.end.x, y: e.end.y }
-          : { x: e.start.x, y: e.start.y };
-      }
-    }
-    return null;
-  }
-
-  /**
-   * The (dx, dy) to translate the dragged objects by for a given RAW cursor
-   * delta. The object's snap ANCHOR is what snaps: we offer
-   * `refAnchor + rawDelta` to the snap engine and return the delta that lands
-   * the anchor on the chosen target. `bypass` (Alt held) returns the raw delta.
-   */
-  private snappedDelta(
-    refAnchor: Point,
-    rawDx: number,
-    rawDy: number,
-    bypass: boolean,
-  ): Point {
-    if (bypass) return { x: rawDx, y: rawDy };
-    const target = { x: refAnchor.x + rawDx, y: refAnchor.y + rawDy };
-    const snap = computeSnap(target, this.viewState.get(), this.snapStore, {
-      exclude: this.snapContext.exclude,
-      extraPoints: this.snapContext.extraPoints,
-    });
-    const landed = snap.snapped ? snap.point : target;
-    return { x: landed.x - refAnchor.x, y: landed.y - refAnchor.y };
-  }
-
-  /**
-   * Applies a (dx, dy) translation to all snapshotted objects.
-   * Uses "snapshot + delta" so repeated calls within one gesture are idempotent
-   * and the undo engine's backward patch stays anchored at the pre-drag state.
-   */
-  private applyTranslation(snaps: ObjMoveSnap[], dx: number, dy: number): void {
-    for (const snap of snaps) {
-      switch (snap.type) {
-        case "node":
-          this.scene.updateNode(snap.id, {
-            center: { x: snap.center.x + dx, y: snap.center.y + dy },
-          });
-          break;
-        case "edge":
-          this.scene.updateEdge(snap.id, {
-            start: { x: snap.start.x + dx, y: snap.start.y + dy },
-            end:   { x: snap.end.x   + dx, y: snap.end.y   + dy },
-          });
-          break;
-        case "text":
-          this.scene.updateText(snap.id, {
-            position: { x: snap.position.x + dx, y: snap.position.y + dy },
-          });
-          break;
-      }
-    }
-  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -804,46 +607,3 @@ function idFromEvent(ev: PointerEvent): string | null {
   if (!target) return null;
   return target.getAttribute("data-id");
 }
-
-/** Axis-aligned bounding box in screen coordinates (min/max form). */
-interface AABB {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-}
-
-/** True when `outer` fully encloses `inner` (used for CONTAIN mode). */
-function aabbContains(outer: AABB, inner: AABB): boolean {
-  return (
-    inner.minX >= outer.minX &&
-    inner.maxX <= outer.maxX &&
-    inner.minY >= outer.minY &&
-    inner.maxY <= outer.maxY
-  );
-}
-
-/** True when the two boxes overlap on both axes (used for INTERSECT mode). */
-function aabbOverlaps(a: AABB, b: AABB): boolean {
-  return (
-    a.minX <= b.maxX &&
-    a.maxX >= b.minX &&
-    a.minY <= b.maxY &&
-    a.maxY >= b.minY
-  );
-}
-
-/**
- * Shift box-selection = TOGGLE the hit objects against the prior selection:
- * objects in the box that were already selected get DESELECTED, and ones that
- * weren't get SELECTED. The prior picks that survive keep their original order;
- * newly added picks come after, in bbox-walk order.
- */
-function toggleSelection(base: string[], hits: string[]): string[] {
-  const hitSet = new Set(hits);
-  const baseSet = new Set(base);
-  const kept = base.filter((id) => !hitSet.has(id)); // were selected → drop
-  const added = hits.filter((id) => !baseSet.has(id)); // weren't → add
-  return [...kept, ...added];
-}
-

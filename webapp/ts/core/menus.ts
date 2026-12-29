@@ -11,6 +11,10 @@
  *
  * Functions do NOT live here (this is data the codegen reads): an entry names
  * its action via a key, resolved to a real function in ts/ui/actions.ts.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /** A divider line inside a dropdown. */
@@ -93,15 +97,16 @@ export const MENUS = [
         icon:   "export-pdf",
       },
       { separator: true },
-      // Not direct code exports: these open a window explaining how to include
-      // the exported figure in LaTeX / Typst.
+      // Both are direct code exports. Typst downloads a .tfdg (project JSON +
+      // each mathJax label's rendered SVG), imported with #feyndrawgram(json…).
+      // LaTeX downloads a .tex in the FeynDrawGram command format.
       {
-        label:  "Use in Typst",
+        label:  "Typst Export",
         action: "export.cetz",
         icon:   "use-typst",
       },
       {
-        label:  "Use in LaTeX",
+        label:  "LaTeX Export",
         action: "export.tikz",
         icon:   "use-latex",
       },

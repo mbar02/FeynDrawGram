@@ -6,6 +6,10 @@
  *   1. Properties / customization of the selected object
  *   2. Layer order (reorderable list)
  * Sections are collapsible to free up space when needed.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /* Generic panel section. Heights are set by JS (SidepanelSplitter) at runtime;
@@ -16,6 +20,12 @@
   flex-direction: column;
   min-height: 0;
   border-bottom: 1px solid var(--fdg-color-border);
+}
+
+/* Sections (and their sliders) the current editor mode does not use. */
+.fdg-panel-section[hidden],
+.fdg-splitter[hidden] {
+  display: none;
 }
 
 /* The draggable bar between Properties and Layers. Visually a thin strip with
@@ -148,6 +158,60 @@
   background: var(--fdg-color-bg);
   border: 1px solid var(--fdg-color-border);
   border-radius: var(--fdg-radius-sm);
+}
+
+/* ---- Preset gallery (quick mode, ui/preset-gallery.ts) ----------------- */
+.fdg-preset-gallery__title {
+  margin: var(--fdg-space-2) 0 var(--fdg-space-1);
+  font-size: var(--fdg-fs-sm);
+  font-weight: 600;
+  color: var(--fdg-color-text-muted);
+}
+
+.fdg-preset-gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--fdg-space-1);
+}
+
+.fdg-preset-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--fdg-space-1);
+  padding: var(--fdg-space-2) var(--fdg-space-1);
+  font-size: var(--fdg-fs-xs);
+  line-height: 1.2;
+  text-align: center;
+  color: var(--fdg-color-text);
+  background: var(--fdg-color-bg);
+  border: 1px solid var(--fdg-color-border);
+  border-radius: var(--fdg-radius-sm);
+  cursor: pointer;
+}
+
+.fdg-preset-tile:hover {
+  background: var(--fdg-color-hover);
+}
+
+.fdg-preset-tile[aria-pressed="true"] {
+  background: var(--fdg-color-accent-soft);
+  border-color: var(--fdg-color-accent);
+}
+
+.fdg-preset-tile__icon svg {
+  display: block;
+  height: 20px;
+  width: auto;
+  max-width: 100%;
+}
+
+/* Back from the properties of an object to the gallery. */
+.fdg-panel-back {
+  margin-bottom: var(--fdg-space-2);
+  font-size: var(--fdg-fs-sm);
+  color: var(--fdg-color-accent);
+  cursor: pointer;
 }
 
 /* ---- Icon dropdown (composites/icon-select.ts) ------------------------- *

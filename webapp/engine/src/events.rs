@@ -1,11 +1,10 @@
 /* =============================================================================
  * engine/src/events.rs — Scene change events + subscriber registry
  * -----------------------------------------------------------------------------
- * Whenever the scene mutates, an event is emitted. Subscribers (the renderer,
- * future undo/redo telemetry, status bar, …) receive each event without
- * polling. This is the foundation that lets the UI react granularly to
- * mutations: today the renderer re-renders everything; tomorrow it will
- * patch only the changed elements — the API does not need to change for that.
+ * Whenever the scene mutates, an event is queued for every subscriber (the
+ * renderer, the panels, the snap store). An action on N objects queues N
+ * events, all delivered after the engine has finished: a view that repaints as
+ * a whole coalesces them into one repaint (ts/ui/coalesce.ts).
  *
  * Event shape: `{ kind: "added" | "removed" | "updated", id }`. The UI looks
  * up the object via Scene::getObject when it needs the full data, so the
@@ -14,6 +13,10 @@
  * Subscriber identity: `subscribe(callback)` returns a `u32` token; the same
  * token passed to `unsubscribe(token)` removes that listener. This lets the
  * UI cleanly drop listeners (e.g. when a component unmounts).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 use js_sys::Function;
@@ -83,6 +86,9 @@ impl Subscribers {
     /// the in-flight borrow and wasm-bindgen would throw "recursive use of
     /// an object".
     pub fn notify(&self, event: SceneEvent) {
+        if self.entries.is_empty() {
+            return;
+        }
         let payload: JsValue = match serde_wasm_bindgen::to_value(&event) {
             Ok(v) => v,
             Err(_) => return,
@@ -96,22 +102,17 @@ impl Subscribers {
 /// Convenience constructors for the three event kinds, so call sites read as
 /// `events::added(id)` instead of constructing the struct literal each time.
 pub fn added(id: impl Into<String>) -> SceneEvent {
-    SceneEvent {
-        kind: SceneEventKind::Added,
-        id: id.into(),
-    }
+    event(SceneEventKind::Added, id)
 }
 
 pub fn removed(id: impl Into<String>) -> SceneEvent {
-    SceneEvent {
-        kind: SceneEventKind::Removed,
-        id: id.into(),
-    }
+    event(SceneEventKind::Removed, id)
 }
 
 pub fn updated(id: impl Into<String>) -> SceneEvent {
-    SceneEvent {
-        kind: SceneEventKind::Updated,
-        id: id.into(),
-    }
+    event(SceneEventKind::Updated, id)
+}
+
+fn event(kind: SceneEventKind, id: impl Into<String>) -> SceneEvent {
+    SceneEvent { kind, id: id.into() }
 }

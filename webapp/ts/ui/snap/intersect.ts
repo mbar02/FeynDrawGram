@@ -7,14 +7,15 @@
  * crossing as a snap point, so the full list matters — no "nearest to a hint"
  * shortcut here; the caller decides which crossing wins at query time.
  *
- * Two layers:
+ * Three layers:
  *   1. CLOSED-FORM table — line × {line, segment, arc, bezier, ellipse},
  *      segment × {segment, arc, bezier}, arc × {arc, bezier}. Lines are
  *      infinite so they MUST be handled here (can't be sampled); with
  *      line×ellipse in the table, EVERY pair involving a LineTarget is
  *      covered closed-form.
- *   2. GENERIC polyline fallback for everything else: any pair not in the
- *      table (finite curves × ellipse, and bezier×bezier) where BOTH targets
+ *   2. SUBDIVISION for bezier × bezier (`bezierBezier`).
+ *   3. GENERIC polyline fallback for everything else: any pair not above
+ *      (finite curves × ellipse, ellipse × ellipse) where BOTH targets
  *      can sample themselves via `polyline()`. We then intersect the two
  *      polylines (segment×segment). This is the extensible path: a new FINITE
  *      1-D target gets intersections with every other finite target for free
@@ -27,6 +28,10 @@
  *
  * Dispatch is symmetric (canonical order line < segment < arc < bezier <
  * ellipse); `intersectAll()` swaps A/B so each pair is implemented once.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";
@@ -322,22 +327,6 @@ function circleRoots(origin: Point, dir: Point, arc: ArcTarget): Point[] {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Evaluate a cubic Bezier at parameter t. Uses the public control-point
- * fields of BezierTarget rather than the private evalPoint method.
- */
-function evalBezier(b: BezierTarget, t: number): Point {
-  const u = 1 - t;
-  const b0 = u * u * u;
-  const b1 = 3 * u * u * t;
-  const b2 = 3 * u * t * t;
-  const b3 = t * t * t;
-  return {
-    x: b0 * b.p0.x + b1 * b.p1.x + b2 * b.p2.x + b3 * b.p3.x,
-    y: b0 * b.p0.y + b1 * b.p1.y + b2 * b.p2.y + b3 * b.p3.y,
-  };
-}
-
-/**
  * Find all crossings of a scalar function f along a Bezier by subdividing
  * [0,1] into STEPS uniform intervals and bisecting each sign change.
  * Returns the Bezier points at each root (to within ~1/STEPS² precision
@@ -349,11 +338,11 @@ function bezierZeros(b: BezierTarget, f: (pt: Point) => number): Point[] {
   const results: Point[] = [];
 
   let t0 = 0;
-  let f0 = f(evalBezier(b, t0));
+  let f0 = f(b.evalPoint(t0));
 
   for (let i = 1; i <= STEPS; i++) {
     const t1 = i / STEPS;
-    const f1 = f(evalBezier(b, t1));
+    const f1 = f(b.evalPoint(t1));
 
     if (f0 * f1 < 0) {
       // Sign change: bisect to refine the crossing.
@@ -362,11 +351,11 @@ function bezierZeros(b: BezierTarget, f: (pt: Point) => number): Point[] {
       let flo = f0;
       for (let j = 0; j < BISECT; j++) {
         const tm = (lo + hi) / 2;
-        const fm = f(evalBezier(b, tm));
+        const fm = f(b.evalPoint(tm));
         if (flo * fm <= 0) { hi = tm; }
         else { lo = tm; flo = fm; }
       }
-      results.push(evalBezier(b, (lo + hi) / 2));
+      results.push(b.evalPoint((lo + hi) / 2));
     }
 
     t0 = t1;
@@ -436,7 +425,7 @@ function arcBezier(arc: ArcTarget, b: BezierTarget): Point[] {
 /* -----------------------------------------------------------------------------
  * Two cubics have no cheap implicit form (implicitizing a cubic gives a
  * degree-9 polynomial), so the scalar `bezierZeros` trick used for line/arc ×
- * bezier doesn't apply, and the old generic polyline fallback only saw a coarse
+ * bezier doesn't apply, and the generic polyline fallback only sees a coarse
  * 32-sample approximation (missed crossings in tight turns, low precision).
  * Instead we use the classic subdivision: a cubic lies inside the bbox of its
  * control polygon, so when two sub-curves' boxes are disjoint there is no

@@ -1,13 +1,17 @@
 /* =============================================================================
- * components/menubar.css — Thin top bar (linux/GTK style)
+ * components/menubar.css — Thin top bar
  * -----------------------------------------------------------------------------
- * Text menu entries: File, Edit, Export, Settings, Help.
- * Entries are generated at build time from the YAML config; here we only style
+ * Text menu entries: File, Edit, View, Theme, Help.
+ * Entries are generated at build time from ts/core/menus.ts; here we only style
  * the produced nodes.
  *
  * Vertical alignment: the bar centers all children vertically (align-items:
  * center) and the brand + items share the same line height, so the menu words
  * line up with "FeynDrawGram".
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 .fdg-menubar {

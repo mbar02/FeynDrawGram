@@ -12,7 +12,11 @@
  * engine_bg.wasm) into js/generated/wasm/, keeping dev/dist resolution simple:
  * a single, consistent layout under js/. Idempotent — safe to run repeatedly.
  *
- * Run via `npm run build:wasm` (which calls wasm-pack first, then this).
+ * Run via `npm run build:wasm` (which runs wasm.mjs first, then this).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import { existsSync, mkdirSync, cpSync, readdirSync, rmSync } from "node:fs";

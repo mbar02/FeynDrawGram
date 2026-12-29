@@ -7,6 +7,10 @@
  *   3. layout     — shell structure
  *   4. components — styling of individual pieces
  *   5. responsive — mobile overrides, last so they "win"
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model)
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 @import "tokens.css";

@@ -1,10 +1,10 @@
 /* =============================================================================
  * ui/view-options-panel.ts — Editor view options (grid + snap settings)
  * -----------------------------------------------------------------------------
- * Lives in the top section of the side panel, always visible. The user
- * adjusts grid visibility, grid step sizes, which grid family acts as a
- * snap target, the per-category object-snap flags, and the screen-pixel
- * snap radius — all directly into ViewState.
+ * Lives in the top section of the side panel, shown in advanced mode. The user
+ * adjusts page preview and size, grid visibility, which grid family acts as a
+ * snap target and the per-category object-snap flags — all directly into
+ * ViewState.
  *
  * The panel SUBSCRIBES to ViewState so external writes (today: localStorage
  * restore on boot; tomorrow: presets or shortcut keys) flow back into the
@@ -13,6 +13,10 @@
  * Layout follows the property panel's convention: each row is a label on
  * top with its control directly below (`.fdg-prop-row`), so the panel
  * stays usable at narrow widths.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import {
@@ -61,7 +65,6 @@ const PAGE_PRESET_OPTIONS: ReadonlyArray<{
 ];
 
 export class ViewOptionsPanel {
-  private readonly unsubscribe: () => void;
   /** Map of control element → "writer" that pushes the current control
    *  state back into ViewState. Used by `syncControls` to refresh every
    *  control when ViewState changes externally without rebuilding the DOM. */
@@ -72,11 +75,7 @@ export class ViewOptionsPanel {
     private readonly viewState: ViewState,
   ) {
     this.render();
-    this.unsubscribe = this.viewState.subscribe((s) => this.syncControls(s));
-  }
-
-  destroy(): void {
-    this.unsubscribe();
+    this.viewState.subscribe((s) => this.syncControls(s));
   }
 
   /* ------------------------------------------------------------------------ */

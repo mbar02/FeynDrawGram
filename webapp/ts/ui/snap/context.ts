@@ -15,8 +15,12 @@
  *                     the move").
  *
  * Shift-constrained drag dynamics (direction lock, slide-along-circle, …) live
- * in handles/drag.ts and are unaffected — they constrain the already-snapped
- * cursor, so excluding self-snap only makes that cursor cleaner.
+ * in handles/edge-drag.ts and are unaffected — they constrain the
+ * already-snapped cursor, so excluding self-snap only makes that cursor cleaner.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";

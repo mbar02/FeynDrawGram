@@ -11,6 +11,10 @@
  *   #rrggbbaa     #aabbccff
  *   rgb(r,g,b)
  *   rgba(r,g,b,a)
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /** An RGBA color. Channels r,g,b are 0..255 integers; a is 0..1. */
@@ -37,11 +41,6 @@ export function rgba(r: number, g: number, b: number, a = 1): Color {
     b: clamp(Math.round(b), 0, 255),
     a: clamp(a, 0, 1),
   };
-}
-
-/** True if two colors are channel-for-channel equal. */
-export function colorsEqual(x: Color, y: Color): boolean {
-  return x.r === y.r && x.g === y.g && x.b === y.b && x.a === y.a;
 }
 
 /** Expands a single hex digit ("a") to a byte value (0xaa). */
@@ -152,7 +151,7 @@ export interface Cmyka {
 }
 
 /** CMYKA → RGBA (naive device conversion). */
-export function cmykaToRgba(v: Cmyka): Color {
+function cmykaToRgba(v: Cmyka): Color {
   const c = clamp(v.c, 0, 100) / 100;
   const m = clamp(v.m, 0, 100) / 100;
   const y = clamp(v.y, 0, 100) / 100;
@@ -166,7 +165,7 @@ export function cmykaToRgba(v: Cmyka): Color {
 }
 
 /** RGBA → CMYKA (naive device conversion). Alpha is carried through. */
-export function rgbaToCmyka(col: Color): Cmyka {
+function rgbaToCmyka(col: Color): Cmyka {
   const r = col.r / 255;
   const g = col.g / 255;
   const b = col.b / 255;
@@ -223,20 +222,20 @@ export function formatCmyka(col: Color): string {
  * swatch sets RGB and full opacity (the user tunes alpha separately).
  */
 export const DISCRETE_PALETTE_16: readonly Color[] = [
-  rgba(  0,   0,   0),
-  rgba( 85,  85,  85),
-  rgba(170, 170, 170),
-  rgba(255, 255, 255),
-  rgba(229,  57,  53),
-  rgba(255, 138,   0),
-  rgba(253, 216,  53),
-  rgba(124, 179,  66),
-  rgba( 67, 160,  71),
-  rgba(  0, 172, 193),
-  rgba( 30, 136, 229),
-  rgba( 57,  73, 171),
-  rgba(142,  36, 170),
-  rgba(216,  27,  96),
-  rgba(141, 110,  99),
-  rgba(120, 144, 156),
+  rgba(0x00, 0x00, 0x00),
+  rgba(0x55, 0x55, 0x55),
+  rgba(0xaa, 0xaa, 0xaa),
+  rgba(0xff, 0xff, 0xff),
+  rgba(0xff, 0x2f, 0x2f),
+  rgba(0xcf, 0x5f, 0x1f),
+  rgba(0x9f, 0x7f, 0x1f),
+  rgba(0x6f, 0x9f, 0x1f),
+  rgba(0x3f, 0xdf, 0x3f),
+  rgba(0x2f, 0x9f, 0x6f),
+  rgba(0x2f, 0x7f, 0x9f),
+  rgba(0x2f, 0x5f, 0xcf),
+  rgba(0x3f, 0x2f, 0xff),
+  rgba(0x6f, 0x2f, 0xcf),
+  rgba(0x9f, 0x2f, 0x9f),
+  rgba(0xcf, 0x2f, 0x6f),
 ];

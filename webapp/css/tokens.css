@@ -20,6 +20,10 @@
  *   data-theme="light"  -> forces light palette
  *   data-theme="system" -> follows the OS via prefers-color-scheme
  * The ThemeController (ts/ui/theme.ts) sets this attribute.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 :root {
@@ -47,7 +51,7 @@
   /* ---- Shell dimensions ------------------------------------------------- *
    * Reused by both the layout grid and individual components, so there is no
    * mismatch between "declared height" and "actual height".                 */
-  --fdg-menubar-h:   32px;   /* thin top bar, linux style                    */
+  --fdg-menubar-h:   32px;   /* thin top bar                                 */
   --fdg-toolbar-h:   44px;   /* horizontal tool strip                        */
   --fdg-statusbar-h: 24px;   /* status bar                                   */
   --fdg-sidepanel-w: 260px;  /* right side panel (overlay)                   */

@@ -8,22 +8,18 @@
  *     distance from the pointer to the fixed target point; `resolve(p)`
  *     ignores `p` and returns that point unchanged.
  *
- *   - 1-D (curve-like): infinite lines (Bezier tangent guide lines, grid
- *     lines), segments (chord of a straight edge), circular arcs (curvature
- *     Arc with non-zero sagitta) — and, in the future, generic Bezier
- *     curves. `closest(p)` returns the perpendicular foot together with the
- *     distance and the parametric t (so 5b's intersection branch can
- *     evaluate intersections without re-deriving the math), and `intersect`
- *     returns the closest crossing with another 1-D target (used by 5b).
+ *   - 1-D (curve-like): infinite lines, segments, circular arcs, cubic Beziers
+ *     and ellipses. `closest(p)` returns the perpendicular foot together with
+ *     the distance and the parametric t. Crossings of two of them are in
+ *     intersect.ts.
  *
  * All distances and points are in SCENE units. The engine handles the
  * conversion of the screen-pixel threshold to scene units exactly once per
  * snap call, so target implementations never need to know about zoom.
  *
- * 5b will fill in `intersect` for the chosen primitive pairs (line/line,
- * line/segment, line/arc, segment/segment, segment/arc, arc/arc), and 5c
- * (later) will add a BezierTarget. The contract here is what those steps
- * commit to.
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";

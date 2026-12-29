@@ -22,6 +22,10 @@
 #     shortcut: <string>   #   (opt.) hotkey, e.g. "V"
 #     icon: <string>       #   (opt.) icon name
 #   - separator: true      #   separator between tool groups
+#
+# Copyright (C) 2026 Martino Barbieri
+# Authors: Martino Barbieri, Luigi de Gennaro
+# SPDX-License-Identifier: GPL-3.0-or-later
 # =============================================================================
 
 toolbar:

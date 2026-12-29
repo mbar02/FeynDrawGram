@@ -17,18 +17,20 @@
  * grabs it from the WASM Scene). We DON'T re-query the scene from inside the
  * editor: the panel rebuilds the editor whenever the selection or the scene
  * meaningfully changes, so the available list stays fresh.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { EdgeRef } from "../../generated/wasm/engine.js";
-import type { CompositeEditor } from "./types.js";
-import {
-  compositeContainer,
-  checkboxInput,
-  selectInput,
-} from "./controls.js";
 import { makeListReorderable } from "../dnd-reorder.js";
+import { CompositeEditor, type Change } from "./composite-editor.js";
+import { button, checkboxInput, selectInput } from "./controls.js";
 
-export interface EdgesEditorDeps {
+type EdgeList = ReadonlyArray<EdgeRef>;
+
+interface EdgesEditorDeps {
   /** Ids of all edges currently in the scene (for the "+ add" picker). */
   availableEdgeIds: ReadonlyArray<string>;
   /** Highlight an edge on the canvas at half alpha (null clears). Called on
@@ -38,128 +40,92 @@ export interface EdgesEditorDeps {
 }
 
 export function createEdgesEditor(
-  initial: ReadonlyArray<EdgeRef>,
+  initial: EdgeList,
+  onChange: (change: Change<EdgeList>) => void,
   deps: EdgesEditorDeps,
-): CompositeEditor<ReadonlyArray<EdgeRef>> {
-  const root = compositeContainer();
-  let current: EdgeRef[] = initial.map((r) => ({ ...r }));
-  let listener: ((v: ReadonlyArray<EdgeRef>) => void) | null = null;
-
-  const emit = (): void => {
-    if (listener) listener(current);
-  };
-
-  const rebuild = (): void => {
-    // Clear any stale canvas highlight (e.g. a row was hovered when a reorder
-    // rebuilt the list and its mouseleave never fired).
+): HTMLElement {
+  const editor = new CompositeEditor(initial, onChange, (edges, self) => {
+    // A row rebuilt under the cursor never gets its mouseleave.
     deps.highlightEdge(null);
-    root.replaceChildren();
-
-    // Add row: dropdown of available edges + button.
-    const used = new Set(current.map((r) => r.id));
-    const available = deps.availableEdgeIds.filter((id) => !used.has(id));
-    if (available.length > 0) {
-      const picker = selectInput<string>(
-        available.map((id) => ({ value: id, label: id })),
-        available[0]!,
-      );
-      const addBtn = document.createElement("button");
-      addBtn.type = "button";
-      addBtn.textContent = "+";
-      addBtn.className = "fdg-composite__btn";
-      addBtn.addEventListener("click", () => {
-        current = [...current, { id: picker.value, reversed: false }];
-        rebuild();
-        emit();
-      });
-      const addRow = document.createElement("div");
-      addRow.className = "fdg-composite__add-row";
-      addRow.append(picker, addBtn);
-      root.appendChild(addRow);
-    }
-
-    current.forEach((ref, idx) => {
-      const entry = document.createElement("div");
-      entry.className = "fdg-composite__entry";
-
-      // Hover the row → highlight that edge on the canvas (half alpha), without
-      // selecting it. Leaving the row clears the highlight.
-      entry.addEventListener("mouseenter", () => deps.highlightEdge(ref.id));
-      entry.addEventListener("mouseleave", () => deps.highlightEdge(null));
-
-      const header = document.createElement("div");
-      header.className = "fdg-composite__entry-header";
-
-      // Drag handle: a press here arms the row for drag-reorder (handle mode of
-      // makeListReorderable), so clicks on the controls below aren't hijacked.
-      const handle = document.createElement("span");
-      handle.className = "fdg-dnd-handle";
-      handle.textContent = "⠿";
-      handle.title = "Drag to reorder";
-
-      const title = document.createElement("span");
-      title.textContent = `${idx + 1}. ${ref.id}`;
-
-      const rm = button("−", () => {
-        current = current.filter((_, i) => i !== idx);
-        rebuild();
-        emit();
-      });
-      header.append(handle, title, rm);
-      entry.appendChild(header);
-
-      const reversed = checkboxInput(
-        "Reversed",
-        ref.reversed,
-        (cb: HTMLInputElement) => {
-          current[idx] = { ...current[idx]!, reversed: cb.checked };
-          emit();
-        }
-      );
-      entry.appendChild(reversed);
-
-      root.appendChild(entry);
-    });
-  };
-
-  /** Moves entry `from` to `to` (destination index after removal). */
-  const reorder = (from: number, to: number): void => {
-    if (from < 0 || from >= current.length) return;
-    const [moved] = current.splice(from, 1);
-    if (!moved) return;
-    current.splice(to, 0, moved);
-    rebuild();
-    emit();
-  };
-
-  rebuild();
-
-  // Drag-to-reorder via the shared helper (delegated on root, so it survives
-  // the replaceChildren rebuilds). A drag must start on a row's handle.
-  makeListReorderable(root, {
-    itemSelector: ".fdg-composite__entry",
-    handleSelector: ".fdg-dnd-handle",
-    onReorder: reorder,
+    return [
+      ...addRow(self, edges, deps),
+      ...edges.map((ref, index) => entryRow(self, ref, index, deps)),
+    ];
   });
 
-  return {
-    element: root,
-    getValue: () => current,
-    setValue(v) {
-      current = v.map((r) => ({ ...r }));
-      rebuild();
-    },
-    onChange(handler) {
-      listener = handler;
-    },
-  };
+  // Delegated on the root, so it survives the rebuilds.
+  makeListReorderable(editor.element, {
+    itemSelector:   ".fdg-composite__entry",
+    handleSelector: ".fdg-dnd-handle",
+    onReorder:      (from, to) =>
+      editor.rebuild((list) => {
+        const result = [...list];
+        result.splice(to, 0, ...result.splice(from, 1));
+        return result;
+      }),
+  });
+  return editor.element;
 }
 
-function button(label: string, onClick: () => void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.textContent = label;
-  b.className = "fdg-composite__btn";
-  b.addEventListener("click", onClick);
-  return b;
+/** The picker of the edges not in the list yet; nothing when there are none. */
+function addRow(
+  editor: CompositeEditor<EdgeList>,
+  edges: EdgeList,
+  deps: EdgesEditorDeps,
+): HTMLElement[] {
+  const used = new Set(edges.map((r) => r.id));
+  const available = deps.availableEdgeIds.filter((id) => !used.has(id));
+  if (available.length === 0) return [];
+
+  const picker = selectInput(
+    available.map((id) => ({ value: id, label: id })),
+    available[0]!,
+  );
+  const add = button("+", () => {
+    const id = picker.value;
+    // Another selected path may already have the edge.
+    editor.rebuild((list) =>
+      list.some((r) => r.id === id) ? list : [...list, { id, reversed: false }],
+    );
+  });
+  const row = document.createElement("div");
+  row.className = "fdg-composite__add-row";
+  row.append(picker, add);
+  return [row];
+}
+
+function entryRow(
+  editor: CompositeEditor<EdgeList>,
+  ref: EdgeRef,
+  index: number,
+  deps: EdgesEditorDeps,
+): HTMLElement {
+  // Drags start here only, so the controls below keep their clicks.
+  const handle = document.createElement("span");
+  handle.className = "fdg-dnd-handle";
+  handle.textContent = "⠿";
+  handle.title = "Drag to reorder";
+
+  const title = document.createElement("span");
+  title.textContent = `${index + 1}. ${ref.id}`;
+
+  const remove = button("−", () =>
+    editor.rebuild((list) => list.filter((_, i) => i !== index)),
+  );
+  const header = document.createElement("div");
+  header.className = "fdg-composite__entry-header";
+  header.append(handle, title, remove);
+
+  const reversed = checkboxInput("Reversed", ref.reversed, (on) =>
+    editor.update((list) =>
+      list.map((r, i) => (i === index ? { ...r, reversed: on } : r)),
+    ),
+  );
+
+  const entry = document.createElement("div");
+  entry.className = "fdg-composite__entry";
+  entry.addEventListener("mouseenter", () => deps.highlightEdge(ref.id));
+  entry.addEventListener("mouseleave", () => deps.highlightEdge(null));
+  entry.append(header, reversed);
+  return entry;
 }

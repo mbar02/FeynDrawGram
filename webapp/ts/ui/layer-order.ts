@@ -10,10 +10,13 @@
  *   - polyline → `indexBelowLowest(scene, itsEdgeIds)` (just below the
  *                lowest-stacked of its outline edges, so the fill sits behind
  *                the lines).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Scene } from "../generated/wasm/engine.js";
-import { mapsToObjects } from "./svg-renderer.js";
 
 /**
  * The Vec index at which a new object should be inserted to sit just BELOW the
@@ -24,12 +27,8 @@ export function indexBelowLowest(
   scene: Scene,
   ids: readonly string[],
 ): number {
-  const order = (Array.from(scene.listObjects()) as unknown[]).map(
-    (o) => (mapsToObjects(o) as { id: string }).id,
-  );
+  const objects = scene.listObjects();
   const wanted = new Set(ids);
-  for (let i = 0; i < order.length; i++) {
-    if (wanted.has(order[i]!)) return i;
-  }
-  return order.length;
+  const lowest = objects.findIndex((o) => wanted.has(o.id));
+  return lowest === -1 ? objects.length : lowest;
 }

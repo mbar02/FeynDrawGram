@@ -14,6 +14,10 @@
  * helpers below build the common shapes on top of it. Keyboard: Enter triggers
  * the `primary` button (except inside a <textarea>), Escape dismisses. Focus is
  * moved into the dialog on open and restored on close.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 interface ModalButtonSpec {
@@ -169,6 +173,59 @@ export function promptText(
   // be retyped immediately.
   input.select();
   return result.then((id) => (id === "ok" ? input.value : null));
+}
+
+/** Options for {@link promptDpi}. */
+export interface DpiPromptSpec {
+  title: string;
+  /** Explanatory line shown above the input. */
+  message: string;
+  /** Pre-filled DPI (default 300). */
+  initial?: number;
+  /** Label of the confirm button (default "Export"). */
+  confirmLabel?: string;
+}
+
+/**
+ * Prompts for an export resolution in DPI. Resolves with the chosen positive
+ * DPI on confirm, or null on Cancel / Escape / backdrop. Used by the raster
+ * (PNG) and pattern-in-PDF export flows so the user controls the output
+ * resolution before anything is produced.
+ */
+export function promptDpi(spec: DpiPromptSpec): Promise<number | null> {
+  const wrap = el("div", "fdg-modal__field");
+  const p = document.createElement("p");
+  p.textContent = spec.message;
+
+  const label = document.createElement("label");
+  label.className = "fdg-modal__label";
+  label.textContent = "Resolution (DPI)";
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "18";
+  input.max = "2400";
+  input.step = "1";
+  input.className = "fdg-modal__input";
+  input.value = String(spec.initial ?? 300);
+  label.appendChild(input);
+  wrap.append(p, label);
+
+  const result = openModal({
+    title: spec.title,
+    body: wrap,
+    buttons: [
+      { id: "cancel", label: "Cancel" },
+      { id: "ok", label: spec.confirmLabel ?? "Export", primary: true },
+    ],
+    dismissId: "cancel",
+    initialFocus: input,
+  });
+  input.select();
+  return result.then((id) => {
+    if (id !== "ok") return null;
+    const n = Number(input.value);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  });
 }
 
 /* -------------------------------------------------------------------------- */

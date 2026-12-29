@@ -27,7 +27,14 @@
  *     MIN_SECTION_PX it COLLAPSES instead. A slider with no open section on
  *     one side is inert.
  *
+ *   - A section can be HIDDEN altogether (`setShown`), header and slider
+ *     included. It keeps its open state and weight for when it comes back.
+ *
  * No persistence: a reload restarts at the initial weights (owner choice).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /** Below this section height (header + body, screen px) a drag collapses it. */
@@ -40,6 +47,7 @@ const KEY_STEP_PX = 16;
 export class SidePanelLayout {
   /** Per-section open state + relative weight (kept while collapsed). */
   private readonly open: boolean[];
+  private readonly shown: boolean[];
   private readonly weights: number[];
 
   /** Active slider drag, if any. */
@@ -60,6 +68,7 @@ export class SidePanelLayout {
     initialWeights: number[],
   ) {
     this.open = sections.map(() => true);
+    this.shown = sections.map(() => true);
     this.weights = sections.map((_, i) => initialWeights[i] ?? 1);
 
     sections.forEach((sec, i) => {
@@ -75,6 +84,23 @@ export class SidePanelLayout {
     queueMicrotask(() => this.applyLayout());
   }
 
+  /** Shows or hides a whole section. */
+  setShown(section: HTMLElement, shown: boolean): void {
+    this.shown[this.sections.indexOf(section)] = shown;
+    this.applyLayout();
+  }
+
+  /** Expands a section if it is collapsed. */
+  expand(section: HTMLElement): void {
+    this.open[this.sections.indexOf(section)] = true;
+    this.applyLayout();
+  }
+
+  /** Whether a section shows its body, so it takes part in the resizing. */
+  private isOpen(index: number): boolean {
+    return this.shown[index]! && this.open[index]!;
+  }
+
   /* ---- collapse toggle --------------------------------------------------- */
 
   private toggle(index: number): void {
@@ -87,10 +113,11 @@ export class SidePanelLayout {
   private applyLayout(): void {
     let sumOpen = 0;
     for (let i = 0; i < this.sections.length; i++) {
-      if (this.open[i]) sumOpen += this.weights[i]!;
+      if (this.isOpen(i)) sumOpen += this.weights[i]!;
     }
 
     this.sections.forEach((sec, i) => {
+      sec.hidden = !this.shown[i];
       if (this.open[i]) {
         sec.classList.remove("is-collapsed");
         // grow = weight (or an even share if all weights are 0); base = header.
@@ -102,8 +129,9 @@ export class SidePanelLayout {
       }
     });
 
-    // A slider is inert (no resize) when it has no open section on one side.
+    // A slider sits between two shown sections. It is inert (no resize) when it has no open section on one side.
     this.splitters.forEach((sp, i) => {
+      sp.hidden = !this.shown[i] || !this.shown.includes(true, i + 1);
       sp.classList.toggle("is-inert", this.bracketingOpen(i) === null);
     });
   }
@@ -118,14 +146,14 @@ export class SidePanelLayout {
   ): { above: number; below: number } | null {
     let above = -1;
     for (let j = splitterIndex; j >= 0; j--) {
-      if (this.open[j]) {
+      if (this.isOpen(j)) {
         above = j;
         break;
       }
     }
     let below = -1;
     for (let k = splitterIndex + 1; k < this.sections.length; k++) {
-      if (this.open[k]) {
+      if (this.isOpen(k)) {
         below = k;
         break;
       }

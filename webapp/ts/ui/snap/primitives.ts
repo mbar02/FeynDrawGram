@@ -1,8 +1,7 @@
 /* =============================================================================
  * ui/snap/primitives.ts — 1-D snap primitives
  * -----------------------------------------------------------------------------
- * Four primitives suffice to cover everything the editor knows how to draw
- * today:
+ * Five primitives suffice to cover everything the editor knows how to draw:
  *
  *   - LineTarget     infinite line through a point with a direction; used by
  *                    grid lines, Bezier tangent guide lines, and any future
@@ -15,7 +14,9 @@
  *                    the chord the arc bulges to;
  *   - BezierTarget   cubic Bezier with four control points (derived from
  *                    endpoints + start/end Tangent, mirroring how the
- *                    renderer builds Curvature::Bezier).
+ *                    renderer builds Curvature::Bezier);
+ *   - EllipseTarget  closed ellipse, possibly rotated; used for node borders
+ *                    and loops.
  *
  * Line / Segment / Arc all expose `closest(p)` in closed form. Bezier solves
  * the perpendicular-foot equation by subdivision + Newton: 16 buckets of t
@@ -26,12 +27,16 @@
  * converge to the local minimum of the distance.
  *
  * `intersect` is declared in types.ts but the dispatch lives in
- * `intersect.ts`; Bezier × anything still returns null pending 5c.
+ * `intersect.ts`.
  * Distances and points are in scene units; the engine handles the threshold
  * conversion.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Point } from "../../core/geometry.js";
+import { polarOffset, toRad, type Point } from "../../core/geometry.js";
 import type { ClosestResult, Curve1DKind, SnapTarget1D } from "./types.js";
 
 /* -------------------------------------------------------------------------- */
@@ -168,7 +173,7 @@ export class SegmentTarget implements SnapTarget1D {
 
 /**
  * Circular arc from `start` to `end` with signed `sagitta`. The sign
- * convention matches the SVG renderer (see svg-renderer.ts curvatureSubpathD):
+ * convention matches the SVG renderer (see render/curve.ts):
  * positive sagitta bulges to one side of the chord, negative to the other.
  *
  * Geometry, derived from chord length L = |end - start| and signed sagitta s:
@@ -356,8 +361,7 @@ export class ArcTarget implements SnapTarget1D {
  * Cubic Bezier with four control points. Constructed from the same
  * `(start, end, startTangent, endTangent)` quadruple the renderer uses for
  * `Curvature::Bezier`: the inner control points are the endpoints shifted
- * along their tangent vectors (angle + length, mirrored in
- * `svg-renderer.ts`).
+ * along their tangent vectors (angle + length).
  *
  * `closest(p)` solves the perpendicular-foot equation
  *   f(t) = (B(t) - p) · B'(t) = 0
@@ -400,17 +404,9 @@ export class BezierTarget implements SnapTarget1D {
     label?: string,
   ) {
     if (label !== undefined) this.label = label;
-    const aStart = (startTangent.angle * Math.PI) / 180;
-    const aEnd = (endTangent.angle * Math.PI) / 180;
     this.p0 = start;
-    this.p1 = {
-      x: start.x + startTangent.length * Math.cos(aStart),
-      y: start.y + startTangent.length * Math.sin(aStart),
-    };
-    this.p2 = {
-      x: end.x + endTangent.length * Math.cos(aEnd),
-      y: end.y + endTangent.length * Math.sin(aEnd),
-    };
+    this.p1 = polarOffset(start, startTangent.angle, startTangent.length);
+    this.p2 = polarOffset(end, endTangent.angle, endTangent.length);
     this.p3 = end;
   }
 
@@ -479,7 +475,7 @@ export class BezierTarget implements SnapTarget1D {
   }
 
   /** Cubic Bezier point at parameter `t` ∈ [0, 1]. */
-  private evalPoint(t: number): Point {
+  evalPoint(t: number): Point {
     const u = 1 - t;
     const b0 = u * u * u;
     const b1 = 3 * u * u * t;
@@ -543,9 +539,8 @@ export class BezierTarget implements SnapTarget1D {
  * on the squared-distance derivative — exact enough for snapping and cheap),
  * then maps the foot back to world space.
  *
- * Intersections with an EllipseTarget are NOT implemented: `intersect.ts`
- * returns null for any ellipse pair, so the engine falls back to perpendicular
- * projection — which is exactly "snap onto the border".
+ * `intersect.ts` crosses it with lines and segments in closed form, and with
+ * everything else through `polyline()`.
  */
 export class EllipseTarget implements SnapTarget1D {
   readonly kind = "1d" as const;
@@ -563,7 +558,7 @@ export class EllipseTarget implements SnapTarget1D {
     label?: string,
   ) {
     if (label !== undefined) this.label = label;
-    this.rotationRad = (rotationDeg * Math.PI) / 180;
+    this.rotationRad = toRad(rotationDeg);
   }
 
   closest(p: Point): ClosestResult {

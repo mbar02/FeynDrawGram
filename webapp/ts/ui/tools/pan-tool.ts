@@ -2,13 +2,17 @@
  * ui/tools/pan-tool.ts — Grab-to-pan navigation tool
  * -----------------------------------------------------------------------------
  * A non-creating tool: while active, a left-button drag pans the view (same as
- * the viewport's middle-button / Space+drag, but as a dedicated toolbar tool).
+ * the viewport's middle-button drag, but as a dedicated toolbar tool).
  *
  * It works in SCREEN pixels, not snapped scene coords, so it ignores the `p`
  * CanvasInput hands it and reads `ev.clientX/Y` directly. Panning = move the
  * view by the drag delta divided by zoom, matching `CanvasViewport`'s own pan
  * math (the transform is `scale(zoom) translate(pan)`, so a screen delta of
  * `d` px shifts `pan` by `d / zoom` scene units).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";
@@ -40,7 +44,6 @@ export class PanTool implements ToolHandler {
   }
 
   onPointerDown(_p: Point, ev: PointerEvent): void {
-    if (ev.button !== 0) return; // left button only
     this.drag = {
       pointerId: ev.pointerId,
       startClient: { x: ev.clientX, y: ev.clientY },

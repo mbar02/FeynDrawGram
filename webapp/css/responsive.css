@@ -10,6 +10,10 @@
  *
  * The "panel open" state is driven by .fdg-app[data-panel-open="true"]
  * (toggled in ts/ui/sidepanel.ts). Here we only define the visual skin.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /* By default, hide the error message for users with large screens */

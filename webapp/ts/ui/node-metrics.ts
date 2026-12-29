@@ -8,18 +8,26 @@
  * offered as a snap target. Zooming in eventually pushes the node past the
  * threshold and the full behavior returns.
  *
- * The threshold reuses the click hit-slop (`HIT_STROKE_WIDTH_PX`) so it matches
+ * The threshold is the click hit-slop (`HIT_STROKE_WIDTH_PX`), so it matches
  * the precision at which objects can be clicked — i.e. "if you couldn't
  * reliably click its border, you can't grab/snap it either".
  *
  * Shared by the handle overlay (`handles/overlay.ts`) and the snap target
  * builder (`snap/targets.ts`) so the two stay in lock-step.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { SceneObject } from "../generated/wasm/engine.js";
-import { HIT_STROKE_WIDTH_PX } from "./svg-renderer.js";
+import type { GlyphShape } from "../generated/wasm/engine.js";
 
-type NodeShape = Extract<SceneObject, { type: "node" }>["shape"];
+/**
+ * Width, in SCREEN pixels, of the invisible stroke that catches the clicks on
+ * thin geometry (edges, crosses). Constant whatever the zoom; wide enough to be
+ * comfortable without overlapping nearby objects.
+ */
+export const HIT_STROKE_WIDTH_PX = 12;
 
 /**
  * Screen-pixel threshold: a node whose largest dimension (× zoom) is below this
@@ -29,7 +37,7 @@ type NodeShape = Extract<SceneObject, { type: "node" }>["shape"];
 export const MIN_NODE_INTERACTIVE_PX = HIT_STROKE_WIDTH_PX;
 
 /** Largest bounding dimension (width or height) of a node, scene units. */
-export function nodeMaxDim(shape: NodeShape): number {
+export function nodeMaxDim(shape: GlyphShape): number {
   return shape.kind === "ellipse"
     ? Math.max(2 * shape.rx, 2 * shape.ry)
     : Math.max(shape.width, shape.height);
@@ -40,6 +48,9 @@ export function nodeMaxDim(shape: NodeShape): number {
  * threshold) to warrant its full axis handles and border snapping. Below this
  * the caller should fall back to center-only.
  */
-export function nodeInteractiveAtZoom(shape: NodeShape, zoom: number): boolean {
+export function nodeInteractiveAtZoom(
+  shape: GlyphShape,
+  zoom: number,
+): boolean {
   return nodeMaxDim(shape) * zoom >= MIN_NODE_INTERACTIVE_PX;
 }

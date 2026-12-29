@@ -1,15 +1,18 @@
 /* =============================================================================
  * engine/src/values.rs — Composite value types (source of truth)
  * -----------------------------------------------------------------------------
- * The Rust counterpart of the old ts/core/values.ts. These are now the SINGLE
- * source of truth: tsify generates the matching TypeScript types from them.
+ * These are the SINGLE source of truth: tsify generates the matching TypeScript
+ * types from them (re-exported by ts/core/values.ts).
  *
  * Discriminated unions use serde's internal tag "kind" so they serialize to
- * { "kind": "...", ... }, identical to the previous TS unions — the UI keeps
- * speaking the same JSON shape.
+ * { "kind": "...", ... }, the shape of a TS discriminated union.
  *
- * Field naming: serde renames to camelCase so the JS side sees `scaleX`,
+ * Field naming: serde renames to camelCase so the JS side sees `dashLength`,
  * `phaseStart`, etc., matching JS conventions while Rust keeps snake_case.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 use serde::{Deserialize, Serialize};
@@ -156,8 +159,19 @@ pub enum GlyphShape {
     Ocross { width: f64, height: f64 },
     /// A circle with a solid dot at its center (⊙). Same width/height config as
     /// Otimes/Ocross; the renderer fills the center dot with the stroke color so
-    /// it reads as a clear dot regardless of the glyph fill.
-    Odot { width: f64, height: f64 },
+    /// it reads as a clear dot regardless of the glyph fill. `dot_radius` is the
+    /// dot's radius in points — always CIRCULAR (independent of width/height),
+    /// user-chosen. `#[serde(default)]` keeps pre-field files loading (missing →
+    /// `default_odot_dot_radius`). The variant-level `rename_all` is needed
+    /// because the enum-level one renames only the variant tags, not the
+    /// fields: without it the key would be `dot_radius` instead of `dotRadius`.
+    #[serde(rename_all = "camelCase")]
+    Odot {
+        width: f64,
+        height: f64,
+        #[serde(default = "default_odot_dot_radius")]
+        dot_radius: f64,
+    },
     /// Two diagonals only — no surrounding circle/box, just the X.
     Cross { width: f64, height: f64 },
     /// Filled / outlined rectangle of size `width × height`.
@@ -166,6 +180,11 @@ pub enum GlyphShape {
     Boxcross { width: f64, height: f64 },
     /// Triangle pointing along the +x axis, with footprint `width × height`.
     Arrow { width: f64, height: f64 },
+}
+
+/// Serde/render default for `GlyphShape::Odot::dot_radius` (points).
+fn default_odot_dot_radius() -> f64 {
+    1.0
 }
 
 /* -------------------------------------------------------------------------- */
@@ -206,9 +225,9 @@ pub enum LineType {
  *
  *   Arc      one number: sagitta = the perpendicular distance from the
  *            chord's midpoint to the arc, signed. 0 = straight line. Positive
- *            and negative pick opposite sides of the chord. Marker prolongation
- *            (position < 0 or > 100) walks the full circle that contains the
- *            arc, which is a clean and predictable behavior.
+ *            and negative pick opposite sides of the chord. A marker beyond
+ *            the ends (position < 0 or > 100) does not follow the circle: on
+ *            any curve it goes straight on (see ui/render/marker.ts).
  *
  *   Bezier   two tangents, one per endpoint. Each tangent is a vector given
  *            as (angle, length): angle in degrees from +x axis, length is the
@@ -267,10 +286,8 @@ pub enum Multiplicity {
 /// feature is written here a single time.
 ///
 /// Dimensions live INSIDE the `shape` variant (`Ellipse { rx, ry }`,
-/// `Box { width, height }`, …). The old `scale_x`/`scale_y` pair is gone:
-/// scaling via the rendering transform inflated stroke widths together with
-/// the geometry, which was wrong. Drawing each shape at its declared size
-/// keeps the stroke independent of the glyph size.
+/// `Box { width, height }`, …): each shape is drawn at its declared size, not
+/// scaled by a transform, so the stroke is independent of the glyph size.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct Glyph {
@@ -319,7 +336,7 @@ pub struct CurveMarker {
  *             and flipping if needed) and then never recomputed.
  *
  * If a referenced edge is removed from the scene, the EdgeRef is stripped
- * from every path that contained it (see Scene::remove_object); the
+ * from every path that contained it (see Scene::remove_objects); the
  * resulting "floating endpoints" are closed by the renderer with an implicit
  * straight segment when drawing the fill.
  * -------------------------------------------------------------------------- */

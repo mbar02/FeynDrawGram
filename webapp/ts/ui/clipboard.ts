@@ -9,10 +9,13 @@
  * whole paste — paths included — go in ONE `Scene.addObjects` call, i.e. one
  * undo step (a path references its edges by id, so the new edge ids must exist
  * before the path is added).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Scene, SceneObject } from "../generated/wasm/engine.js";
-import { mapsToObjects } from "./svg-renderer.js";
 
 /** Session clipboard (not persisted; survives selections, not reloads). */
 let clipboard: SceneObject[] = [];
@@ -22,8 +25,7 @@ export function copySelection(scene: Scene): void {
   clipboard = scene
     .getSelection()
     .map((id) => scene.getObject(id))
-    .filter((o): o is SceneObject => o !== undefined)
-    .map((o) => mapsToObjects(o) as SceneObject);
+    .filter((o) => o !== undefined);
 }
 
 /** Copy, then remove the selection (one undoable removal). */

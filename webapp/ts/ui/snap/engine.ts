@@ -1,10 +1,12 @@
 /* =============================================================================
  * ui/snap/engine.ts — Pointer → snapped pointer (queries the SnapStore)
  * -----------------------------------------------------------------------------
- * One entry point: `computeSnap(p, view, store)` takes a scene-space pointer
- * position and returns either a snapped pointer (with a small `reason` tag
- * useful for the statusbar / debug overlay) or the original passthrough
- * pointer.
+ * Two entry points over the same rules:
+ *   - `computeSnap(p, view, store)` takes a scene-space pointer position and
+ *     returns either a snapped pointer (with a small `reason` tag useful for
+ *     the statusbar / debug overlay) or the original passthrough pointer;
+ *   - `snapTranslation(points, by, view, store)` snaps a group of objects that
+ *     moves as a block (drag, paste), through any of its own snap points.
  *
  * All object-derived geometry is PRECOMPUTED in the SnapStore (store.ts):
  * points, lines, and every line×line intersection, maintained incrementally
@@ -37,13 +39,17 @@
  * Threshold: a FIXED `SNAP_RADIUS_PX` in SCREEN pixels, divided by `view.zoom`
  * exactly ONCE per call to obtain a scene-unit radius — the only place the
  * engine deals with screen-vs-scene units.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Point } from "../../core/geometry.js";
+import { distance, type Point } from "../../core/geometry.js";
 import type { ViewStateData } from "../view-state.js";
 import { intersectAll } from "./intersect.js";
 import { gridTargetsFor } from "./targets.js";
-import type { SnapStore } from "./store.js";
+import type { SnapLine, SnapPoint, SnapStore } from "./store.js";
 import type { SnapExtraPoint } from "./context.js";
 import type { SnapResult, SnapTarget1D } from "./types.js";
 
@@ -60,10 +66,20 @@ const NO_EXCLUDE: ReadonlySet<string> = new Set();
  *  dividing by zoom). Was a user setting; now constant by owner request. */
 const SNAP_RADIUS_PX = 12;
 
+/** A point being snapped (`from`) and the target it would land on (`to`). */
+interface SnapHit {
+  from: Point;
+  to: Point;
+  d: number;
+  label?: string | undefined;
+  t?: number;
+}
+
 /**
- * The single entry point. Convention: callers ALWAYS go through this — even
- * if they think they don't want snap right now, calling computeSnap is a
- * no-op when snap is fully disabled (returns the pointer with snapped:false).
+ * Snaps ONE point, normally the pointer. Convention: callers ALWAYS go through
+ * this or `snapTranslation` — even if they think they don't want snap right
+ * now, calling it is a no-op when snap is fully disabled (returns the pointer
+ * with snapped:false).
  */
 export function computeSnap(
   p: Point,
@@ -71,144 +87,146 @@ export function computeSnap(
   store: SnapStore,
   ctx: SnapQueryContext = {},
 ): SnapResult {
+  const hit = findSnap([p], view, store, ctx);
+  return hit === null
+    ? { point: p, snapped: false }
+    : makeResult(hit.to, hit.label, hit.t);
+}
+
+/**
+ * Snaps a rigid MOVE: given the translation `by` the user asked for, returns
+ * the one that lands one of `points` (the snap points of what is moving, see
+ * `snapPointsOf`) on its target. The nearest pair wins.
+ */
+export function snapTranslation(
+  points: readonly Point[],
+  by: Point,
+  view: ViewStateData,
+  store: SnapStore,
+  ctx: SnapQueryContext = {},
+): Point {
+  const moved = points.map((p) => ({ x: p.x + by.x, y: p.y + by.y }));
+  const hit = findSnap(moved, view, store, ctx);
+  return hit === null
+    ? by
+    : { x: by.x + hit.to.x - hit.from.x, y: by.y + hit.to.y - hit.from.y };
+}
+
+/**
+ * The decision rules of the file header, for any number of points that move
+ * together. OBJECT targets (steps 1, 2A, 3) attract every point. The GRID
+ * (2B, 4) attracts only the first one: a grid node is always near some point
+ * of a large group, so letting them all compete would put the group nowhere
+ * in particular.
+ */
+function findSnap(
+  points: readonly Point[],
+  view: ViewStateData,
+  store: SnapStore,
+  ctx: SnapQueryContext,
+): SnapHit | null {
+  const reference = points[0];
+  if (reference === undefined) return null;
   const radius = SNAP_RADIUS_PX / view.zoom;
-  if (!isFinite(radius) || radius <= 0) {
-    return maybeForceToGrid(p, view);
-  }
+  if (!isFinite(radius) || radius <= 0) return roundToGrid(reference, view);
 
   // While dragging, the dragged object's targets are SUPPRESSED (it must not
   // snap to itself); its FIXED handles come back as explicit points below.
+  // Entries gated by `minZoom` (node borders too small on screen) are skipped
+  // HERE because the store is zoom-independent.
   const exclude = ctx.exclude ?? NO_EXCLUDE;
-  const extraPoints = ctx.extraPoints ?? [];
-  const suppressed = (deps: readonly string[]): boolean =>
-    exclude.size > 0 && deps.some((d) => exclude.has(d));
+  const usable = (s: SnapPoint | SnapLine): boolean =>
+    (s.minZoom === undefined || view.zoom >= s.minZoom) &&
+    !(exclude.size > 0 && s.deps.some((d) => exclude.has(d)));
 
   // 1. Nearest stored OBJECT point. 2-tier-A. Nearest stored INTERSECTION.
-  //    One scan over the points list serves both tiers. Entries gated by
-  //    `minZoom` (node borders too small on screen) are skipped — the gate is
-  //    resolved HERE because the store is zoom-independent.
-  let bestObj: { point: Point; label?: string; d: number } | null = null;
-  let bestIx:  { point: Point; label?: string; d: number } | null = null;
+  //    One scan over the points list serves both tiers.
+  let object: SnapHit | null = null;
+  let crossing: SnapHit | null = null;
   for (const sp of store.allPoints()) {
-    if (sp.minZoom !== undefined && view.zoom < sp.minZoom) continue;
-    if (suppressed(sp.deps)) continue;
-    const d = dist(p, sp.point);
-    if (d > radius) continue;
+    if (!usable(sp)) continue;
     if (sp.kind === "object") {
-      if (bestObj === null || d < bestObj.d) {
-        bestObj = {
-          point: sp.point,
-          d,
-          ...(sp.label !== undefined && { label: sp.label }),
-        };
-      }
-    } else if (bestIx === null || d < bestIx.d) {
-      bestIx = {
-        point: sp.point,
-        d,
-        ...(sp.label !== undefined && { label: sp.label }),
-      };
+      object = nearest(object, points, sp.point, radius, sp.label);
+    } else {
+      crossing = nearest(crossing, points, sp.point, radius, sp.label);
     }
   }
   // The dragged object's fixed handles (object-tier points, never suppressed).
-  for (const ep of extraPoints) {
-    const d = dist(p, ep.point);
-    if (d > radius) continue;
-    if (bestObj === null || d < bestObj.d) {
-      bestObj = {
-        point: ep.point,
-        d,
-        ...(ep.label !== undefined && { label: ep.label }),
-      };
-    }
+  for (const ep of ctx.extraPoints ?? []) {
+    object = nearest(object, points, ep.point, radius, ep.label);
   }
-  if (bestObj !== null) return makeResult(bestObj.point, bestObj.label);
-  if (bestIx !== null) return makeResult(bestIx.point, bestIx.label);
+  if (object !== null) return object;
+  if (crossing !== null) return crossing;
 
-  // Stored lines passing within radius — needed by tier B and step 3. Same
-  // query-time zoom gate as the points above.
-  const candidates: {
-    curve:    SnapTarget1D;
-    distance: number;
-    foot:     Point;
-    t:        number;
-  }[] = [];
-  for (const sl of store.allLines()) {
-    if (sl.minZoom !== undefined && view.zoom < sl.minZoom) continue;
-    if (suppressed(sl.deps)) continue;
-    const r = sl.curve.closest(p);
-    if (r.distance <= radius) {
-      candidates.push({
-        curve:    sl.curve,
-        distance: r.distance,
-        foot:     r.foot,
-        t:        r.t,
-      });
-    }
-  }
+  // Stored lines passing within radius — needed by tier B and step 3.
+  const lines = store.allLines().filter(usable);
+  const linesNear = (from: Point): (SnapHit & { curve: SnapTarget1D })[] =>
+    lines.flatMap(({ curve }) => {
+      const { distance: d, foot: to, t } = curve.closest(from);
+      return d <= radius ? [{ from, to, d, t, label: curve.label, curve }] : [];
+    });
+  const nearReference = linesNear(reference);
 
   // 2-tier-B. Lazy grid crossings: grid × stored lines, and grid × grid.
-  const grids = gridTargetsFor(p, view);
-  if (grids.length > 0) {
-    let bestB: { point: Point; reason: string; d: number } | null = null;
-    const consider = (x: Point, a: SnapTarget1D, b: SnapTarget1D): void => {
-      const d = dist(p, x);
-      if (d > radius) return;
-      if (bestB === null || d < bestB.d) {
-        bestB = {
-          point:  x,
-          reason: `${a.label ?? a.shape} × ${b.label ?? b.shape}`,
-          d,
-        };
-      }
-    };
-    for (const g of grids) {
-      for (const c of candidates) {
-        for (const x of intersectAll(g, c.curve)) consider(x, g, c.curve);
-      }
-    }
-    if (grids.length === 2) {
-      for (const x of intersectAll(grids[0]!, grids[1]!)) {
-        consider(x, grids[0]!, grids[1]!);
-      }
-    }
-    if (bestB !== null) {
-      const b: { point: Point; reason: string; d: number } = bestB;
-      return makeResult(b.point, b.reason);
+  const grids = gridTargetsFor(reference, view);
+  const pairs: [SnapTarget1D, SnapTarget1D][] = [];
+  for (const g of grids) {
+    for (const { curve } of nearReference) pairs.push([g, curve]);
+  }
+  if (grids.length === 2) pairs.push([grids[0]!, grids[1]!]);
+  let gridCrossing: SnapHit | null = null;
+  for (const [a, b] of pairs) {
+    const label = `${a.label ?? a.shape} × ${b.label ?? b.shape}`;
+    for (const x of intersectAll(a, b)) {
+      gridCrossing = nearest(gridCrossing, [reference], x, radius, label);
     }
   }
+  if (gridCrossing !== null) return gridCrossing;
 
   // 3. Perpendicular projection onto the nearest stored line.
-  if (candidates.length > 0) {
-    let best = candidates[0]!;
-    for (let i = 1; i < candidates.length; i++) {
-      if (candidates[i]!.distance < best.distance) best = candidates[i]!;
-    }
-    return makeResult(best.foot, best.curve.label, best.t);
+  const projections = [...nearReference, ...points.slice(1).flatMap(linesNear)];
+  if (projections.length > 0) {
+    return projections.reduce((best, h) => (h.d < best.d ? h : best));
   }
 
   // 4. Forced round-to-grid as a final fallback (no radius check).
-  return maybeForceToGrid(p, view);
+  return roundToGrid(reference, view);
+}
+
+/** The nearer of `best` and the hit of the point of `points` closest to the
+ *  target `to`, if that one is within `radius`. */
+function nearest(
+  best: SnapHit | null,
+  points: readonly Point[],
+  to: Point,
+  radius: number,
+  label: string | undefined,
+): SnapHit | null {
+  for (const from of points) {
+    const d = distance(from, to);
+    if (d <= radius && (best === null || d < best.d)) {
+      best = { from, to, d, label };
+    }
+  }
+  return best;
 }
 
 /**
  * Step 4: forced round-to-grid. When the rest of the pipeline produced no
- * snap and `gridSnap !== 'none'`, the pointer is quantized to the nearest
+ * snap and `gridSnap !== 'none'`, the point is quantized to the nearest
  * grid node, regardless of distance. When grid snap is off (or the step is
- * non-positive), passthrough.
+ * non-positive), null = passthrough.
  */
-function maybeForceToGrid(p: Point, view: ViewStateData): SnapResult {
-  if (view.gridSnap === "none") return { point: p, snapped: false };
+function roundToGrid(from: Point, view: ViewStateData): SnapHit | null {
+  if (view.gridSnap === "none") return null;
   const step =
     view.gridSnap === "fine" ? view.gridFineStep : view.gridCoarseStep;
-  if (!(step > 0)) return { point: p, snapped: false };
-  return makeResult(
-    {
-      x: Math.round(p.x / step) * step,
-      y: Math.round(p.y / step) * step,
-    },
-    "grid quantize",
-  );
+  if (!(step > 0)) return null;
+  const to = {
+    x: Math.round(from.x / step) * step,
+    y: Math.round(from.y / step) * step,
+  };
+  return { from, to, d: distance(from, to), label: "grid quantize" };
 }
 
 /**
@@ -227,9 +245,4 @@ function makeResult(
   if (reason !== undefined) out.reason = reason;
   if (t !== undefined) out.t = t;
   return out;
-}
-
-/** Euclidean distance between two points, in scene units. */
-function dist(a: Point, b: Point): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
 }

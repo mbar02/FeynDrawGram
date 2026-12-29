@@ -19,20 +19,25 @@
  * the dragged size. It refreshes live when the draft changes (e.g. the user
  * edits a field or picks a preset in the panel). Both corners go through the
  * snap engine (CanvasInput.toScene). Pointer capture is taken on press.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Point } from "../../core/geometry.js";
+import { distance, midpoint, type Point } from "../../core/geometry.js";
 import type {
   Filling,
-  Glyph,
   GlyphShape,
+  Node,
   Scene,
-  SceneObject,
   Stroke,
 } from "../../generated/wasm/engine.js";
 import type { ToolHandler } from "../canvas-input.js";
 import type { CreationDraft } from "../creation-draft.js";
-import { buildGlyphPreview } from "../svg-renderer.js";
+import { GhostPreview } from "../ghost.js";
+import { buildGlyphPreview } from "../render/preview.js";
+import { capturePointer, releasePointer } from "../svg.js";
 
 /** Pointer travel (scene units) past which a press becomes a drag-to-size. */
 const NODE_DRAG_THRESHOLD = 2;
@@ -41,14 +46,10 @@ const NODE_DRAG_THRESHOLD = 2;
  *  yields a (very thin) visible node rather than a zero-size one. */
 const MIN_NODE_DIM = 1;
 
-/** Preview opacity, so it reads as a ghost rather than a real node. */
-const PREVIEW_OPACITY = "0.7";
-
 export class NodeTool implements ToolHandler {
   readonly id = "node" as const;
 
-  /** The single live preview element (rebuilt on each refresh). */
-  private ghostEl: SVGGElement | null = null;
+  private readonly preview: GhostPreview;
 
   /** Pointer-down position (scene coords) while a create gesture is active. */
   private anchor: Point | null = null;
@@ -63,9 +64,10 @@ export class NodeTool implements ToolHandler {
     private readonly scene: Scene,
     /** Canvas SVG — used for pointer capture during a drag-to-size. */
     private readonly svg: SVGSVGElement,
-    private readonly ghost: SVGGElement,
+    ghostLayer: SVGGElement,
     private readonly draft: CreationDraft,
   ) {
+    this.preview = new GhostPreview(ghostLayer);
     // Refresh the preview whenever the draft changes while we're active.
     this.draft.subscribe(() => {
       if (this.activeTool) this.refreshGhost();
@@ -77,54 +79,35 @@ export class NodeTool implements ToolHandler {
   }
 
   onPointerDown(p: Point, ev: PointerEvent): void {
-    // Left button only (Ctrl+click = context-menu click).
-    if (ev.button !== 0 || ev.ctrlKey) return;
+    if (ev.ctrlKey) return; // the context-menu click on macOS
     this.anchor = p;
     this.dragging = false;
     this.lastPointer = p;
-    try {
-      this.svg.setPointerCapture(ev.pointerId);
-    } catch {
-      // Capture may fail in rare cases; the drag still works over the SVG.
-    }
+    capturePointer(this.svg, ev);
     this.refreshGhost();
   }
 
   onPointerMove(p: Point): void {
     this.lastPointer = p;
     if (this.anchor !== null && !this.dragging) {
-      const dx = p.x - this.anchor.x;
-      const dy = p.y - this.anchor.y;
-      if (Math.hypot(dx, dy) >= NODE_DRAG_THRESHOLD) this.dragging = true;
+      this.dragging = distance(this.anchor, p) >= NODE_DRAG_THRESHOLD;
     }
     this.refreshGhost();
   }
 
   onPointerUp(p: Point, ev: PointerEvent): void {
     if (this.anchor === null) return;
-    try {
-      this.svg.releasePointerCapture(ev.pointerId);
-    } catch {
-      /* capture may already be released */
-    }
+    releasePointer(this.svg, ev);
     const anchor = this.anchor;
     const wasDragging = this.dragging;
     this.anchor = null;
     this.dragging = false;
     this.lastPointer = p;
 
-    const dx = p.x - anchor.x;
-    const dy = p.y - anchor.y;
-    if (!wasDragging || Math.hypot(dx, dy) < NODE_DRAG_THRESHOLD) {
-      // Click: draft-sized node at the press point.
-      this.createNode(anchor, null);
-    } else {
-      const center = { x: (anchor.x + p.x) / 2, y: (anchor.y + p.y) / 2 };
-      this.createNode(center, {
-        w: Math.max(MIN_NODE_DIM, Math.abs(dx)),
-        h: Math.max(MIN_NODE_DIM, Math.abs(dy)),
-      });
-    }
+    // Released where it was pressed: a click, even if it wandered in between.
+    const dragged = wasDragging && distance(anchor, p) >= NODE_DRAG_THRESHOLD;
+    const node = dragged ? this.nodeInBox(anchor, p) : this.nodeAt(anchor);
+    this.scene.addObject({ type: "node", id: "", ...node });
     this.refreshGhost(); // back to the idle preview at the release point
   }
 
@@ -132,92 +115,45 @@ export class NodeTool implements ToolHandler {
     this.activeTool = false;
     this.anchor = null;
     this.dragging = false;
-    this.clearGhost();
+    this.preview.clear();
   }
 
-  /* -------- node creation ------------------------------------------------- */
-
-  /** Builds a node from the draft (size overrides shape dims) and adds it. */
-  private createNode(
-    center: Point,
-    size: { w: number; h: number } | null,
-  ): void {
-    const g = this.glyphFromDraft();
-    const obj: SceneObject = {
-      type: "node",
-      id: "",
-      center,
-      direction: this.directionFromDraft(),
-      shape: size === null ? g.shape : sizedShape(g.shape, size.w, size.h),
-      stroke: g.stroke,
-      filling: g.filling,
-    };
-    this.scene.addObject(obj);
-  }
-
-  /* -------- preview ------------------------------------------------------- */
+  /* -------- internals ----------------------------------------------------- */
 
   /** Redraws the ghost for the current state (idle or drag-sized). */
   private refreshGhost(): void {
-    if (!this.activeTool) return;
-    if (this.anchor !== null && this.dragging && this.lastPointer !== null) {
-      const a = this.anchor;
-      const b = this.lastPointer;
-      const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      this.drawGhost(center, {
-        w: Math.max(MIN_NODE_DIM, Math.abs(b.x - a.x)),
-        h: Math.max(MIN_NODE_DIM, Math.abs(b.y - a.y)),
-      });
-    } else if (this.lastPointer !== null) {
-      this.drawGhost(this.lastPointer, null);
-    }
-  }
-
-  private drawGhost(
-    center: Point,
-    size: { w: number; h: number } | null,
-  ): void {
-    const g = this.glyphFromDraft();
-    const glyph: Glyph = {
-      shape: size === null ? g.shape : sizedShape(g.shape, size.w, size.h),
-      stroke: g.stroke,
-      filling: g.filling,
-    };
-    const el = buildGlyphPreview(glyph);
+    if (!this.activeTool || this.lastPointer === null) return;
+    const node =
+      this.anchor !== null && this.dragging
+        ? this.nodeInBox(this.anchor, this.lastPointer)
+        : this.nodeAt(this.lastPointer);
+    const el = buildGlyphPreview(node);
+    const { x, y } = node.center;
     el.setAttribute(
       "transform",
-      `translate(${center.x},${center.y}) rotate(${this.directionFromDraft()})`,
+      `translate(${x},${y}) rotate(${node.direction})`,
     );
-    el.setAttribute("opacity", PREVIEW_OPACITY);
-    this.clearGhost();
-    this.ghost.appendChild(el);
-    this.ghostEl = el;
+    this.preview.show(el);
   }
 
-  private clearGhost(): void {
-    if (this.ghostEl !== null) {
-      this.ghostEl.remove();
-      this.ghostEl = null;
-    }
-  }
-
-  /* -------- draft access -------------------------------------------------- */
-
-  private glyphFromDraft(): {
-    shape: GlyphShape;
-    stroke: Stroke;
-    filling: Filling;
-  } {
+  /** The node the draft describes, centered at `center`. */
+  private nodeAt(center: Point): Omit<Node, "id"> {
     const d = this.draft.get("node");
     return {
-      shape: d.shape as GlyphShape,
-      stroke: d.stroke as Stroke,
-      filling: d.filling as Filling,
+      center,
+      direction: (d.direction as number | undefined) ?? 0,
+      shape:     d.shape as GlyphShape,
+      stroke:    d.stroke as Stroke,
+      filling:   d.filling as Filling,
     };
   }
 
-  private directionFromDraft(): number {
-    return (this.draft.get("node").direction as number | undefined) ?? 0;
+  /** The same node, sized to the box that has `a` and `b` as corners. */
+  private nodeInBox(a: Point, b: Point): Omit<Node, "id"> {
+    const node = this.nodeAt(midpoint(a, b));
+    const width = Math.max(MIN_NODE_DIM, Math.abs(b.x - a.x));
+    const height = Math.max(MIN_NODE_DIM, Math.abs(b.y - a.y));
+    return { ...node, shape: sizedShape(node.shape, width, height) };
   }
 }
 

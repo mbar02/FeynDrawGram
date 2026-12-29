@@ -8,37 +8,45 @@
  * will commit.
  *
  * One draft per creatable object type. Each holds every EDITABLE field of that
- * type, seeded from the schema defaults (ts/core/objects.ts). Geometry fields
+ * type. The starting VISUAL look comes from the type's DEFAULT PRESET
+ * (`defaultPresetFor`, ts/core/presets.ts) — the single source of truth for a
+ * tool's default, so it is never re-hardcoded here. The schema defaults
+ * (ts/core/objects.ts) only fill the editable fields a preset does not set
+ * (e.g. a node's `direction`, an edge's `curvature`). Geometry fields
  * (center / start / end) are `editable: false`, so they're naturally excluded —
  * they come from the cursor at create time, not from the draft.
  *
  * Relationship to presets: a preset is a NAMED bundle of defaults. Applying one
  * just overwrites the relevant draft fields (and, if objects are selected, also
- * patches them). The draft is the live state; presets are shortcuts into it.
+ * patches them). The draft is the live state; presets are shortcuts into it —
+ * and the default preset is where a fresh draft starts.
  *
- * Session-only, not persisted (like the old ToolPresets it replaces): the draft
- * is editing intent, not a document or a saved preference.
+ * Session-only, not persisted: the draft is editing intent, not a document or a saved preference.
  *
  * Subscribe/notify: any change emits to every subscriber so the active tool can
  * refresh its preview. (The panel re-renders explicitly where needed, so it
  * does NOT subscribe — that avoids rebuilding a field while it's being edited.)
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import { SCHEMA, type ObjectType } from "../core/objects.js";
+import { defaultPresetFor } from "../core/presets.js";
 import type { FieldDef } from "../core/schema.js";
+import type { Change } from "./composites/composite-editor.js";
 import type { PropValue } from "./propertypanel.js";
 
 export class CreationDraft {
   /** Lazily-seeded per-type field values. */
-  private readonly values: {
-    [T in ObjectType]?: Record<string, PropValue>;
-  } = {};
+  private values: { [T in ObjectType]?: Record<string, PropValue> } = {};
   private readonly listeners = new Set<() => void>();
 
   /**
    * The current draft values for a type, keyed by field name. Seeded from the
    * schema defaults on first access. The returned object is the live store —
-   * read it freely, but mutate only via `set` / `applyValues` so subscribers
+   * read it freely, but mutate only via `change` / `applyValues` so subscribers
    * are notified.
    */
   get(type: ObjectType): Record<string, PropValue> {
@@ -50,9 +58,10 @@ export class CreationDraft {
     return v;
   }
 
-  /** Sets a single field and notifies. */
-  set(type: ObjectType, key: string, value: PropValue): void {
-    this.get(type)[key] = value;
+  /** Changes a single field and notifies. */
+  change(type: ObjectType, key: string, change: Change<PropValue>): void {
+    const values = this.get(type);
+    values[key] = change(values[key]!);
     this.emit();
   }
 
@@ -64,6 +73,12 @@ export class CreationDraft {
   applyValues(type: ObjectType, partial: Record<string, PropValue>): void {
     const target = this.get(type);
     for (const [k, v] of Object.entries(partial)) target[k] = clone(v);
+    this.emit();
+  }
+
+  /** Back to the default look for every type. */
+  reset(): void {
+    this.values = {};
     this.emit();
   }
 
@@ -80,13 +95,25 @@ export class CreationDraft {
   }
 }
 
-/** Seeds a type's draft from the schema's editable-field defaults. */
+/**
+ * Seeds a type's draft: the schema's editable-field defaults, then the DEFAULT
+ * PRESET's values overlaid on top. So the visual look (shape/stroke/fill for a
+ * node, stroke/lineType/… for an edge) comes from the preset — one source of
+ * truth — while any editable field the preset omits (direction, curvature, …)
+ * keeps its schema default. A type without presets just uses the schema.
+ */
 function defaultsFor(type: ObjectType): Record<string, PropValue> {
   const out: Record<string, PropValue> = {};
   const fields = SCHEMA[type] as Record<string, FieldDef>;
   for (const [key, def] of Object.entries(fields)) {
     if (def.editable && def.default !== undefined) {
       out[key] = clone(def.default as PropValue);
+    }
+  }
+  const preset = defaultPresetFor(type);
+  if (preset) {
+    for (const [key, value] of Object.entries(preset.values)) {
+      out[key] = clone(value as PropValue);
     }
   }
   return out;

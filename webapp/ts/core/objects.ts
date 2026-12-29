@@ -12,16 +12,15 @@
  *   text   a label whose content is Typst/LaTeX source.
  *   path   a group of edges with a fillable interior.
  *
- * A `curveMarker` is NOT a scene type: it is the shape of each entry in an
- * edge's `markers` list. It shares the visual base (GLYPH_FIELDS) with `node`,
- * so a new visual feature is written once and both inherit it.
+ * Edges also carry markers along their curve: those are values inside an edge,
+ * not objects, and have their own editor (ui/composites/markers-editor.ts).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import {
-  defineSchema,
-  type ObjectFields,
-  type ObjectFromFields,
-} from "./schema.js";
+import { defineSchema, type ObjectFromFields } from "./schema.js";
 import { rgba } from "./color.js";
 import {
   DEFAULT_CURVATURE,
@@ -32,42 +31,30 @@ import {
 } from "./defaults.js";
 
 /* -------------------------------------------------------------------------- */
-/* Shared visual base (GLYPH_FIELDS)                                          */
-/* -----------------------------------------------------------------------------
- * The fields shared by a free `node` and an on-curve `curveMarker`. Declared
- * once and spread (...) into both, so they have a single definition. Adding a
- * visual field here makes it appear on both automatically.
- * -------------------------------------------------------------------------- */
-
-const GLYPH_FIELDS = {
-  shape: {
-    editable: true,
-    type:     "glyphShape",
-    label:    "Shape",
-    // The default ellipse (rx=ry=8) matches the legacy unit-scaled circle.
-    default:  { kind: "ellipse", rx: 8, ry: 8 },
-  },
-  stroke: {
-    editable: true,
-    type:     "stroke",
-    label:    "Stroke",
-    default:  DEFAULT_STROKE,
-  },
-  filling: {
-    editable: true,
-    type:     "filling",
-    label:    "Fill",
-    default:  DEFAULT_FILLING,
-  },
-} as const satisfies ObjectFields;
-
-/* -------------------------------------------------------------------------- */
 /* The schema                                                                 */
 /* -------------------------------------------------------------------------- */
 
 export const SCHEMA = defineSchema({
   node: {
-    ...GLYPH_FIELDS,
+    shape: {
+      editable: true,
+      type:     "glyphShape",
+      label:    "Shape",
+      // Same as the default ("Small dot") preset's shape.
+      default:  { kind: "ellipse", rx: 1.75, ry: 1.75 },
+    },
+    stroke: {
+      editable: true,
+      type:     "stroke",
+      label:    "Stroke",
+      default:  DEFAULT_STROKE,
+    },
+    filling: {
+      editable: true,
+      type:     "filling",
+      label:    "Fill",
+      default:  DEFAULT_FILLING,
+    },
     center: { editable: false, type: "point" },
     direction: {
       editable: true,
@@ -144,6 +131,35 @@ export const SCHEMA = defineSchema({
       label:    "Content",
       default:  "label",
     },
+    // "checkbutton" between the raw source (default) and a MathJax preview.
+    // The stored value is ALWAYS the source string; `mode` only changes how the
+    // label is DISPLAYED (and whether it is baked into raster exports).
+    mode: {
+      editable: true,
+      type:     "select",
+      label:    "Mode",
+      default:  "sourceCode",
+      options:  [
+        { value: "sourceCode", label: "Source code" },
+        { value: "mathJax",    label: "Preview (MathJax)" },
+      ],
+    },
+    // Optional presentation. Defaults match the historical rendering
+    // (12 pt / black); left unset on old documents, applied at render time.
+    fontSize: {
+      editable: true,
+      type:     "number",
+      label:    "Font size",
+      default:  12,
+      min:      1,
+      step:     1,
+    },
+    color: {
+      editable: true,
+      type:     "color",
+      label:    "Color",
+      default:  rgba(0, 0, 0),
+    },
   },
 
   path: {
@@ -157,91 +173,11 @@ export const SCHEMA = defineSchema({
       default:  { kind: "color", color: rgba(204, 204, 204) },
     },
   },
-
-  /**
-   * NOT a scene type. This entry describes the shape of each item in an edge's
-   * `markers` list (see edge.markers). It shares the visual base with `node`.
-   * It is kept in the schema so the PropertyPanel can render a marker's fields
-   * using the same metadata-driven machinery as everything else.
-   */
-  curveMarker: {
-    ...GLYPH_FIELDS,
-    position: {
-      editable: true,
-      type:     "number",
-      label:    "Position %",
-      default:  50,
-      min:      -200,
-      max:      300,
-      step:     1,
-    },
-    orientToTangent: {
-      editable: true,
-      type:     "checkbox",
-      label:    "Orient to tangent",
-      default:  true,
-    },
-    angleOffset: {
-      editable: true,
-      type:     "number",
-      label:    "Angle offset",
-      default:  0,
-      min:      -360,
-      max:      360,
-      step:     1,
-    },
-    // Offset from the on-curve anchor; axes rotate with the tangent when
-    // orientToTangent is on, else standard scene axes (see svg-renderer.ts).
-    shiftX: {
-      editable: true,
-      type:     "number",
-      label:    "Shift X",
-      default:  0,
-      step:     0.5,
-    },
-    shiftY: {
-      editable: true,
-      type:     "number",
-      label:    "Shift Y",
-      default:  0,
-      step:     0.5,
-    },
-  },
 });
 
-/** The names of all object types declared in the schema. */
-export type SchemaTypeName = keyof typeof SCHEMA;
-
-/** Schema entries that exist for rendering reuse but are not scene objects. */
-const NON_SCENE_TYPES = ["curveMarker"] as const;
-
-/**
- * The four real SCENE object types. `curveMarker` exists in the schema (so the
- * panel can render it) but is never a top-level scene object, so it is excluded
- * here.
- */
-export type ObjectType = Exclude<
-  SchemaTypeName,
-  (typeof NON_SCENE_TYPES)[number]
->;
-
-/**
- * Runtime list of the scene object types, derived from the schema. Kept in sync
- * with SCHEMA automatically: any new schema key is a scene type unless it is
- * listed in NON_SCENE_TYPES.
- */
-export const SCENE_TYPES = (Object.keys(SCHEMA) as SchemaTypeName[]).filter(
-  (t): t is ObjectType => !(NON_SCENE_TYPES as readonly string[]).includes(t),
-);
+/** The names of the scene object types. */
+export type ObjectType = keyof typeof SCHEMA;
 
 /** The concrete object type derived from the schema for a given type name. */
-export type SchemaObject<T extends SchemaTypeName> =
+export type SchemaObject<T extends ObjectType> =
   ObjectFromFields<(typeof SCHEMA)[T]>;
-
-/**
- * A discriminated union over every scene object, carrying its type tag. This is
- * the shape the engine/selection will speak in.
- */
-export type AnyObject = {
-  [T in ObjectType]: { type: T; id: string } & SchemaObject<T>;
-}[ObjectType];

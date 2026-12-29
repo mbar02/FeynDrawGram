@@ -1,0 +1,97 @@
+% Example for the FeynDrawGram TeX package — exercises every feature.
+% Compile with: pdflatex example.tex   (feyndrawgram.sty + feyndrawgram.code.tex
+% must be on TeX's search path, e.g. in this same directory).
+%
+% Shows: vertices (8 glyph shapes), solid + the 4 clipped pattern fills, text,
+% edges (straight / arc / Bezier / loop) with wavy & springy line types, double
+% strands, inline markers (arrows / otimes), and a filled path (the lens).
+%
+% The diagram is drawn at true scene size (1 unit = 1pt) and is ~470x610pt, which
+% is TALLER than the default article text block — so we widen the page with
+% `geometry`, otherwise the whole (unbreakable) picture overflows to a second
+% page and page 1 comes out blank. Large diagrams generally need either a roomy
+% page like this or a \resizebox / \fdgset{scale=...} (see the manual).
+%
+% Copyright (C) 2026 Martino Barbieri
+% Authors: Martino Barbieri, Luigi de Gennaro
+% SPDX-License-Identifier: GPL-3.0-or-later
+\documentclass{article}
+\usepackage[margin=1cm]{geometry}
+\usepackage{feyndrawgram}
+
+\begin{document}
+
+\fdgversion{2.0}
+
+\feyndrawgram{
+  % --- Edges: the four baseline shapes ---
+  \fdgedge{ start={40,60}, end={220,60},
+            markers={ {position=50, shape={arrow, width=16, height=11}} } } % fermion
+  \fdgedge{ start={40,120}, end={220,120}, curvature={arc, sagitta=40},
+            markers={ {position=100, shape={arrow, width=16, height=11}},
+                      {position=0, shape={otimes, width=12, height=12},
+                       fill={color=ffffff}, stroke={color=000000}} } }
+  \fdgedge{ start={40,200}, end={220,200},
+            curvature={bezier, startTangent={-60,90}, endTangent={60,90}} }
+  \fdgedge{ start={340,120}, end={340,120},
+            curvature={arc, sagitta=30}, angle=0 }               % loop
+  \fdgedge{ start={40,250}, end={220,250},
+            stroke={color=cc0000, style=dashed} }                % dashed red
+  \fdgedge{ start={40,300}, end={260,300},
+            lineType={wavy, amplitude=4, wavelength=12,
+                      phaseStart=180, phaseEnd=0} }              % photon (wavy)
+  \fdgedge{ start={40,350}, end={260,350},
+            lineType={springy, amplitudeX=6, amplitudeY=6, wavelength=16,
+                      phaseStart=180, phaseEnd=0} }              % gluon (springy)
+  \fdgedge{ start={40,420}, end={260,420}, curvature={arc, sagitta=35},
+            lineType={wavy, amplitude=4, wavelength=12,
+                      phaseStart=180, phaseEnd=0} }              % wavy arc
+  \fdgedge{ start={430,430}, end={430,430}, curvature={arc, sagitta=38},
+            angle=0, lineType={wavy, amplitude=3, wavelength=14,
+                               phaseStart=180, phaseEnd=0} }     % wavy loop
+  \fdgedge{ start={40,480}, end={260,480},
+            multiplicity={double, spacing=4} }                  % double straight
+  \fdgedge{ start={40,540}, end={300,540},
+            lineType={wavy, amplitude=4, wavelength=16, phaseStart=180},
+            multiplicity={double, spacing=5} }                  % graviton (double wavy)
+  \fdgedge{ start={40,610}, end={300,610},
+            curvature={bezier, startTangent={70,120}, endTangent={-70,120}},
+            lineType={wavy, amplitude=4, wavelength=13, phaseStart=180},
+            markers={ {position=50, shape={arrow, width=16, height=11}} } } % wavy bezier + arrow
+
+  % --- FILL TEST: solid + the four pattern kinds (clipped, any angle) ---
+  \fdgnode{ center={300,60}, shape={ellipse, rx=22, ry=14},
+            fill={color=ffcc33} }                                % solid blob
+  \fdgnode{ center={400,60}, shape={box, width=30, height=30},
+            fill={pattern=lines, color=000000, background=ffffff,
+                  size=2, spacing=7, angle=45} }                 % hatching 45
+  \fdgnode{ center={480,60}, shape={ellipse, rx=20, ry=20},
+            fill={pattern=crosshatch, color=0000cc, background=ffffff,
+                  size=1.5, spacing=7, angle=20} }               % crosshatch
+  \fdgnode{ center={400,150}, shape={box, width=30, height=30},
+            fill={pattern=dots, color=cc0000, background=ffffcc,
+                  size=3, spacing=5} }                           % dots
+  \fdgnode{ center={480,150}, shape={box, width=30, height=30},
+            fill={pattern=checkerboard, color=000000, background=ffffff,
+                  size=4} }                                      % checkerboard
+
+  % --- Vertices at the endpoints ---
+  \fdgnode{ center={40,60}, shape={ellipse, rx=4, ry=4}, fill={color=000000} }
+  \fdgnode{ center={220,60}, shape={ellipse, rx=4, ry=4}, fill={color=000000} }
+  \fdgnode{ center={340,120}, shape={otimes, width=14, height=14}, fill={color=ffffff} }
+
+  % --- A filled path (lens) traced from two arcs, with its outline ---
+  \fdgpath{ fill={color=cce0ff},
+            edges={ {start={300,330}, end={440,330}, curvature={arc, sagitta=28}},
+                    {start={300,330}, end={440,330}, curvature={arc, sagitta=-28},
+                     reversed=true} } }
+  \fdgedge{ start={300,330}, end={440,330}, curvature={arc, sagitta=28} }
+  \fdgedge{ start={300,330}, end={440,330}, curvature={arc, sagitta=-28} }
+
+  % --- A label ---
+  \fdgtext{ position={130,52}, align={center,bottom}, content={$e^-$} }
+  % --- A MathJax label as the web app exports it: with its own size and color ---
+  \fdgtext{ position={300,200}, fontSize=14, color=1f5fbf, content={$p_1$} }
+}
+
+\end{document}

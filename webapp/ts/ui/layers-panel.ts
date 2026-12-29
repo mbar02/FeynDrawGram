@@ -6,6 +6,7 @@
  * the FRONT-most object (drawn last). Clicking an entry selects that object
  * via WasmSelectionModel (Shift+click toggles it in the multi-selection), the
  * same path the SelectTool uses, so the PropertyPanel updates automatically.
+ * Double-clicking an entry shows the object's properties (`editSelection`).
  *
  * Stacking order IS the scene's object Vec (first = back, last = front). The
  * panel shows that Vec reversed (top = front). Drag-to-reorder hands the new
@@ -22,15 +23,16 @@
  *
  * Hovering a row highlights the object on canvas at half alpha WITHOUT
  * selecting it (`highlightObject`, same mechanism as the Path edge-list).
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type {
-  Scene,
-  SceneEvent,
-  SceneObject,
-} from "../generated/wasm/engine.js";
-import { mapsToObjects } from "./svg-renderer.js";
+import type { Scene, SceneObject } from "../generated/wasm/engine.js";
+import { coalesce } from "./coalesce.js";
 import { makeListReorderable } from "./dnd-reorder.js";
+import { toggled } from "./id-set.js";
 import type { WasmSelectionModel } from "./wasm-selection.js";
 
 /** Inline eye icons (open / crossed) for the visibility toggle. */
@@ -50,8 +52,6 @@ const EYE_CLOSED =
   `</svg>`;
 
 export class LayersPanel {
-  private readonly subscriptionToken: number;
-  private readonly cleanupDnd: () => void;
   /** The objects currently shown, in displayed (front→back) order. Set by
    *  render(); read by reorder() so drag indices match the visible rows. */
   private ordered: SceneObject[] = [];
@@ -63,28 +63,29 @@ export class LayersPanel {
     /** Highlight an object on the canvas at half alpha WITHOUT selecting it
      *  (null clears). Used on row hover; a no-op for hidden objects (they have
      *  no rendered element to highlight). */
-    private readonly highlightObject: (id: string | null) => void = () => {},
+    private readonly highlightObject: (id: string | null) => void,
+    /** Shows the properties of the selected objects. */
+    editSelection: () => void,
   ) {
-    // Rebuild on every scene mutation. We also rebuild on selection change so
-    // the highlighted row tracks the current selection.
-    this.subscriptionToken = this.scene.subscribe((_e: SceneEvent) => {
-      void _e;
-      this.render();
-    });
-    this.selection.onSelectionChange(() => this.render());
+    // Rebuilt once per action, whether it changed the scene, the selection (the
+    // highlighted rows) or both.
+    const refresh = coalesce(() => this.render());
+    this.scene.subscribe(refresh);
+    this.selection.onSelectionChange(refresh);
     // Drag-to-reorder is wired ONCE on the list (event delegation), so it keeps
     // working across the replaceChildren rebuilds in render().
-    this.cleanupDnd = makeListReorderable(this.list, {
+    makeListReorderable(this.list, {
       itemSelector: ".fdg-layer",
       onReorder: (from, to) => this.reorder(from, to),
     });
+    // On the list and not on the rows: the first click selects, which rebuilds
+    // them. It has also already selected the object.
+    this.list.addEventListener("dblclick", (ev) => {
+      const target = ev.target as Element;
+      if (ev.shiftKey || target.closest(".fdg-layer__eye") !== null) return;
+      if (target.closest(".fdg-layer") !== null) editSelection();
+    });
     this.render();
-  }
-
-  /** Drops the Scene subscription. Call if the panel is ever torn down. */
-  destroy(): void {
-    this.scene.unsubscribe(this.subscriptionToken);
-    this.cleanupDnd();
   }
 
   private render(): void {
@@ -93,20 +94,15 @@ export class LayersPanel {
     this.highlightObject(null);
     this.list.replaceChildren();
 
-    const objects: SceneObject[] = (
-      Array.from(this.scene.listObjects()) as unknown[]
-    ).map((o) => mapsToObjects(o) as SceneObject);
-
     // The scene Vec is the stacking order (first = back, last = front). Show it
-    // REVERSED so the top row is the front-most object (Photoshop/Figma/
-    // Inkscape convention). `ordered` holds this displayed (front→back)
-    // order so reorder()'s drag indices line up with the visible rows.
-    objects.reverse();
-    this.ordered = objects;
+    // REVERSED so the top row is the front-most object. `ordered` holds this
+    // displayed (front→back) order so reorder()'s drag indices line up with
+    // the visible rows.
+    this.ordered = this.scene.listObjects().reverse();
 
     const selectedIds = new Set(this.scene.getSelection());
 
-    for (const obj of objects) {
+    for (const obj of this.ordered) {
       this.list.appendChild(this.buildRow(obj, selectedIds.has(obj.id)));
     }
   }
@@ -146,11 +142,7 @@ export class LayersPanel {
 
     li.addEventListener("click", (ev) => {
       if (ev.shiftKey) {
-        const current = this.scene.getSelection();
-        const next = current.includes(obj.id)
-          ? current.filter((x) => x !== obj.id)
-          : [...current, obj.id];
-        this.selection.select(next);
+        this.selection.select(toggled(this.scene.getSelection(), [obj.id]));
       } else {
         this.selection.select([obj.id]);
       }
@@ -171,13 +163,11 @@ export class LayersPanel {
    * otherwise keep pointing at something invisible.
    */
   private setVisible(id: string, visible: boolean): void {
-    if (!visible) {
-      const current = this.scene.getSelection();
-      if (current.includes(id)) {
-        this.selection.select(current.filter((x) => x !== id));
-      }
-    }
     this.scene.setVisible(id, visible);
+    const selected = this.scene.getSelection();
+    if (!visible && selected.includes(id)) {
+      this.selection.select(selected.filter((x) => x !== id));
+    }
   }
 
   /**

@@ -1,5 +1,9 @@
 /* =============================================================================
  * ui/handles/types.ts — Handle kinds and descriptors
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../../core/geometry.js";

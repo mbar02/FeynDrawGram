@@ -17,26 +17,33 @@
  *
  * A selected Path carries no coordinates of its own, so it is expanded into
  * its member edges (deduped): transforming those moves the path outline.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
-import type { Scene, SceneObject } from "../../generated/wasm/engine.js";
+import {
+  directionDeg,
+  distance,
+  polarOffset,
+  rotateAround,
+  type Point,
+} from "../../core/geometry.js";
 import type {
   Curvature,
+  Edge,
   GlyphShape,
+  Scene,
+  SceneObject,
   Tangent,
 } from "../../generated/wasm/engine.js";
-import type { Point } from "../../core/geometry.js";
-import { mapsToObjects } from "../svg-renderer.js";
-
-const DEG = Math.PI / 180;
-
-/** Axis-aligned bounds in scene coordinates. */
-export interface Box {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-}
+import {
+  boxAround,
+  screenCorners,
+  transformPoints,
+  type Box,
+} from "../bounds.js";
 
 /**
  * The objects a transform acts on: the selected nodes/edges/texts, with any
@@ -52,9 +59,8 @@ export function collectTransformTargets(
   const seen = new Set<string>();
   const add = (id: string): void => {
     if (seen.has(id)) return;
-    const raw = scene.getObject(id);
-    if (raw == null) return;
-    const o = mapsToObjects(raw) as SceneObject;
+    const o = scene.getObject(id);
+    if (!o) return;
     if (o.type === "path") {
       for (const ref of o.edges) add(ref.id);
       return;
@@ -79,60 +85,14 @@ export function selectionVisualBox(
   ids: readonly string[],
 ): Box | null {
   const sceneCtm = sceneGroup.getScreenCTM();
-  const svg = sceneGroup.ownerSVGElement;
-  if (!sceneCtm || !svg) return null;
-  const toScene = sceneCtm.inverse();
-  const pt = svg.createSVGPoint();
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const id of ids) {
+  if (!sceneCtm) return null;
+  const corners = ids.flatMap((id) => {
     const el = sceneGroup.querySelector<SVGGraphicsElement>(
       `[data-id="${CSS.escape(id)}"]`,
     );
-    if (!el) continue;
-    let bb: DOMRect;
-    try {
-      bb = el.getBBox();
-    } catch {
-      continue; // not laid out / detached
-    }
-    const ctm = el.getScreenCTM();
-    if (!ctm) continue;
-    const local = toScene.multiply(ctm); // element-local → scene
-    const corners = [
-      [bb.x, bb.y],
-      [bb.x + bb.width, bb.y],
-      [bb.x + bb.width, bb.y + bb.height],
-      [bb.x, bb.y + bb.height],
-    ] as const;
-    for (const [cx, cy] of corners) {
-      pt.x = cx;
-      pt.y = cy;
-      const s = pt.matrixTransform(local);
-      if (s.x < minX) minX = s.x;
-      if (s.x > maxX) maxX = s.x;
-      if (s.y < minY) minY = s.y;
-      if (s.y > maxY) maxY = s.y;
-    }
-  }
-  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
-}
-
-/** Box corners in TL, TR, BR, BL order (so `(i + 2) % 4` is the opposite). */
-export function boxCorners(b: Box): Point[] {
-  return [
-    { x: b.minX, y: b.minY },
-    { x: b.maxX, y: b.minY },
-    { x: b.maxX, y: b.maxY },
-    { x: b.minX, y: b.maxY },
-  ];
-}
-
-/** Centre of a box. */
-export function boxCenter(b: Box): Point {
-  return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+    return el ? screenCorners(el) : [];
+  });
+  return boxAround(transformPoints(corners, sceneCtm.inverse()));
 }
 
 /** Scales `p` around `pivot` by component factors (sx, sy). */
@@ -148,21 +108,43 @@ export function scalePoint(
   };
 }
 
-/** Rotates `p` around `pivot` by `theta` radians. */
-export function rotatePoint(p: Point, pivot: Point, theta: number): Point {
-  const c = Math.cos(theta);
-  const s = Math.sin(theta);
-  const dx = p.x - pivot.x;
-  const dy = p.y - pivot.y;
-  return {
-    x: pivot.x + dx * c - dy * s,
-    y: pivot.y + dx * s + dy * c,
-  };
-}
-
 /* -------------------------------------------------------------------------- */
 /* Apply                                                                      */
 /* -------------------------------------------------------------------------- */
+
+/** `o` with its anchor points (node center, edge endpoints, text position)
+ *  mapped by `f`. A path has none. */
+export function mapAnchors(
+  o: SceneObject,
+  f: (p: Point) => Point,
+): SceneObject {
+  switch (o.type) {
+    case "node":
+      return { ...o, center: f(o.center) };
+    case "edge":
+      return { ...o, start: f(o.start), end: f(o.end) };
+    case "text":
+      return { ...o, position: f(o.position) };
+    case "path":
+      return o;
+  }
+}
+
+/** Translates one target from its ORIGINAL state. */
+export function applyTranslate(scene: Scene, o: SceneObject, by: Point): void {
+  const moved = mapAnchors(o, (p) => ({ x: p.x + by.x, y: p.y + by.y }));
+  switch (moved.type) {
+    case "node":
+      scene.updateNode(o.id, { center: moved.center });
+      break;
+    case "edge":
+      scene.updateEdge(o.id, { start: moved.start, end: moved.end });
+      break;
+    case "text":
+      scene.updateText(o.id, { position: moved.position });
+      break;
+  }
+}
 
 /** Resizes one target around `pivot` by (sx, sy), from its ORIGINAL state. */
 export function applyResize(
@@ -199,31 +181,30 @@ export function applyResize(
   }
 }
 
-/** Rotates one target by `theta` radians around `pivot`, from its ORIGINAL
+/** Rotates one target by `deg` degrees around `pivot`, from its ORIGINAL
  *  state. Nodes/edges spin; text only has its anchor moved. */
 export function applyRotate(
   scene: Scene,
   o: SceneObject,
   pivot: Point,
-  theta: number,
+  deg: number,
 ): void {
-  const deg = (theta * 180) / Math.PI;
   switch (o.type) {
     case "node":
       scene.updateNode(o.id, {
-        center: rotatePoint(o.center, pivot, theta),
+        center: rotateAround(o.center, pivot, deg),
         direction: o.direction + deg,
       });
       break;
     case "text":
       scene.updateText(o.id, {
-        position: rotatePoint(o.position, pivot, theta),
+        position: rotateAround(o.position, pivot, deg),
       });
       break;
     case "edge":
       scene.updateEdge(o.id, {
-        start: rotatePoint(o.start, pivot, theta),
-        end: rotatePoint(o.end, pivot, theta),
+        start: rotateAround(o.start, pivot, deg),
+        end: rotateAround(o.end, pivot, deg),
         curvature: rotatedCurvature(o.curvature, deg),
         angle: (o.angle ?? 0) + deg,
       });
@@ -235,8 +216,6 @@ export function applyRotate(
 /* Curvature helpers                                                          */
 /* -------------------------------------------------------------------------- */
 
-type EdgeObj = Extract<SceneObject, { type: "edge" }>;
-
 /**
  * Edge curvature under a resize. A Bezier is exact: its two control points are
  * scaled like any other point and the tangents re-derived. For an arc the
@@ -247,7 +226,7 @@ type EdgeObj = Extract<SceneObject, { type: "edge" }>;
  * non-uniformly.)
  */
 function resizedCurvature(
-  o: EdgeObj,
+  o: Edge,
   pivot: Point,
   sx: number,
   sy: number,
@@ -301,21 +280,12 @@ function scaleGlyph(shape: GlyphShape, sx: number, sy: number): GlyphShape {
   return { ...shape, width: shape.width * kx, height: shape.height * ky };
 }
 
-/** The world control point a Bezier tangent points to (endpoint + vector). */
+/** The control point a Bezier tangent of the endpoint `end` reaches. */
 function controlPoint(end: Point, t: Tangent): Point {
-  const a = t.angle * DEG;
-  return {
-    x: end.x + t.length * Math.cos(a),
-    y: end.y + t.length * Math.sin(a),
-  };
+  return polarOffset(end, t.angle, t.length);
 }
 
-/** The tangent (angle, length) from `end` to a control point. */
-function tangentBetween(end: Point, ctrl: Point): Tangent {
-  const dx = ctrl.x - end.x;
-  const dy = ctrl.y - end.y;
-  return {
-    angle: (Math.atan2(dy, dx) * 180) / Math.PI,
-    length: Math.hypot(dx, dy),
-  };
+/** The tangent from the endpoint `end` to a control point. */
+function tangentBetween(end: Point, control: Point): Tangent {
+  return { angle: directionDeg(end, control), length: distance(end, control) };
 }

@@ -21,6 +21,10 @@
  * flow sequences ([a, b]), complex keys, multiple documents.
  *
  * On malformed input it throws an Error with the 1-based line number.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 /**

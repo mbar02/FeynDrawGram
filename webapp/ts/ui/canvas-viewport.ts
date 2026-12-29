@@ -1,29 +1,32 @@
 /* =============================================================================
  * ui/canvas-viewport.ts — Pan + zoom for the canvas SVG
  * -----------------------------------------------------------------------------
- * Owns the "where am I looking at" part of the canvas. It listens for wheel,
- * middle-button drag, and space+drag on the SVG, writes the resulting pan/zoom
- * to ViewState, and reflects ViewState back onto the DOM by setting a single
- * `transform="translate(...) scale(...)"` on the scene + ghost groups.
+ * Owns the "where am I looking at" part of the canvas. It listens for wheel
+ * and middle-button drag on the SVG, writes the resulting pan/zoom to
+ * ViewState, and reflects ViewState back onto the DOM by setting a single
+ * `transform="scale(...) translate(...)"` on every group of the canvas.
  *
- * Standard idioms — chosen to match cross-tool conventions (Figma, Excalidraw,
- * Inkscape, Photoshop, Illustrator):
+ * Gestures:
  *
  *   - bare wheel (deltaX/deltaY)  → pan (touchpad horizontal scroll included);
  *   - Ctrl/Cmd + wheel            → zoom centered on the pointer;
  *     (browsers synthesize ctrlKey:true on touchpad pinch, so pinch-to-zoom
  *      lands here automatically);
  *   - middle mouse button drag    → pan;
- *   - Space + left-button drag    → pan (Photoshop/Inkscape "grab" convention);
  *   - Shift + wheel               → left to the browser (horizontal scroll).
  *
- * The transform is applied to BOTH #fdg-scene (committed objects) and
- * #fdg-ghost (in-progress tool previews) so they stay aligned: every consumer
+ * The transform is applied to all of them (grid, committed objects, handles,
+ * tool previews) so they stay aligned: every consumer
  * that needs scene coordinates (tools, statusbar) goes through
  * `sceneGroup.getScreenCTM()`, which already includes the transform.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import type { Point } from "../core/geometry.js";
+import { clientToScene } from "./svg.js";
 import {
   PAGE_WIDTH,
   ZOOM_MAX,
@@ -33,7 +36,7 @@ import {
 } from "./view-state.js";
 
 /** How much a wheel deltaY translates into a zoom factor: exp(-dy * RATE).
- *  Positive dy (wheel down) zooms OUT (factor < 1), matching Inkscape/Figma.
+ *  Positive dy (wheel down) zooms OUT (factor < 1).
  *  Rate chosen so one mouse notch (~100 dy) feels like a meaningful zoom step
  *  without being twitchy on touchpads. */
 const ZOOM_WHEEL_RATE = 0.01;
@@ -42,23 +45,8 @@ const ZOOM_WHEEL_RATE = 0.01;
  * Wires pan + zoom on a canvas SVG. Construction attaches the listeners; the
  * component re-applies the transform whenever ViewState changes (so an
  * external write — e.g. "reset view" from a menu — is reflected immediately).
- *
- * Lifecycle: `destroy()` removes every listener. Today nothing calls it (the
- * viewport lives for the whole page), but it's there for completeness and
- * future tests.
  */
 export class CanvasViewport {
-  private readonly unsubscribeViewState: () => void;
-  private readonly onWheel: (ev: WheelEvent) => void;
-  private readonly onPointerDown: (ev: PointerEvent) => void;
-  private readonly onPointerMove: (ev: PointerEvent) => void;
-  private readonly onPointerUp: (ev: PointerEvent) => void;
-  private readonly onKeyDown: (ev: KeyboardEvent) => void;
-  private readonly onKeyUp: (ev: KeyboardEvent) => void;
-
-  /** Tracks whether Space is currently held down (for space+drag pan). */
-  private spaceHeld = false;
-
   /** Active pan-drag state, if any. Null when no pan gesture is in progress. */
   private dragging:
     | {
@@ -70,32 +58,21 @@ export class CanvasViewport {
 
   constructor(
     private readonly svg: SVGSVGElement,
+    /** The groups to transform, all alike (at least one). */
     private readonly groups: ReadonlyArray<SVGGElement>,
     private readonly viewState: ViewState,
   ) {
-    this.onWheel = (ev) => this.handleWheel(ev);
-    this.onPointerDown = (ev) => this.handlePointerDown(ev);
-    this.onPointerMove = (ev) => this.handlePointerMove(ev);
-    this.onPointerUp = (ev) => this.handlePointerUp(ev);
-    this.onKeyDown = (ev) => this.handleKeyDown(ev);
-    this.onKeyUp = (ev) => this.handleKeyUp(ev);
-
     // passive:false on wheel — we want to preventDefault to stop the browser
     // from page-scrolling when the user is panning the canvas.
-    this.svg.addEventListener("wheel", this.onWheel, { passive: false });
-    this.svg.addEventListener("pointerdown", this.onPointerDown);
-    this.svg.addEventListener("pointermove", this.onPointerMove);
-    this.svg.addEventListener("pointerup", this.onPointerUp);
-    this.svg.addEventListener("pointercancel", this.onPointerUp);
+    this.svg.addEventListener("wheel", this.handleWheel, { passive: false });
+    this.svg.addEventListener("pointerdown", this.handlePointerDown);
+    this.svg.addEventListener("pointermove", this.handlePointerMove);
+    this.svg.addEventListener("pointerup", this.handlePointerUp);
+    this.svg.addEventListener("pointercancel", this.handlePointerUp);
     // Prevent the browser's default middle-click autoscroll on the SVG.
     this.svg.addEventListener("auxclick", preventDefaultIfMiddle);
-    // Key state is global: Space released outside the SVG still counts.
-    window.addEventListener("keydown", this.onKeyDown);
-    window.addEventListener("keyup", this.onKeyUp);
 
-    this.unsubscribeViewState = this.viewState.subscribe((s) =>
-      this.applyTransform(s),
-    );
+    this.viewState.subscribe((s) => this.applyTransform(s));
     this.applyTransform(this.viewState.get());
   }
 
@@ -239,19 +216,6 @@ export class CanvasViewport {
     };
   }
 
-  /** Detaches every listener. Idempotent. */
-  destroy(): void {
-    this.svg.removeEventListener("wheel", this.onWheel);
-    this.svg.removeEventListener("pointerdown", this.onPointerDown);
-    this.svg.removeEventListener("pointermove", this.onPointerMove);
-    this.svg.removeEventListener("pointerup", this.onPointerUp);
-    this.svg.removeEventListener("pointercancel", this.onPointerUp);
-    this.svg.removeEventListener("auxclick", preventDefaultIfMiddle);
-    window.removeEventListener("keydown", this.onKeyDown);
-    window.removeEventListener("keyup", this.onKeyUp);
-    this.unsubscribeViewState();
-  }
-
   /* ------------------------------------------------------------------------ */
   /* Event handlers                                                           */
   /* ------------------------------------------------------------------------ */
@@ -264,7 +228,7 @@ export class CanvasViewport {
    *   - otherwise → pan by (deltaX, deltaY). On touchpad this naturally
    *     supports horizontal scrolling because the browser populates deltaX.
    */
-  private handleWheel(ev: WheelEvent): void {
+  private handleWheel = (ev: WheelEvent): void => {
     if (ev.shiftKey && !(ev.ctrlKey || ev.metaKey)) {
       // Default browser behavior (horizontal scroll). Do not preventDefault.
       return;
@@ -287,16 +251,14 @@ export class CanvasViewport {
         y: state.pan.y - ev.deltaY / state.zoom,
       },
     });
-  }
+  };
 
   /**
-   * Pointer down: start a pan drag if (a) middle button, or (b) left button
-   * with Space held. Anything else is left for the active tool to handle.
+   * Pointer down: the middle button starts a pan drag. The other buttons are
+   * left for the active tool to handle.
    */
-  private handlePointerDown(ev: PointerEvent): void {
-    const middle = ev.button === 1;
-    const leftWithSpace = ev.button === 0 && this.spaceHeld;
-    if (!middle && !leftWithSpace) return;
+  private handlePointerDown = (ev: PointerEvent): void => {
+    if (ev.button !== 1) return;
     ev.preventDefault();
     this.svg.setPointerCapture(ev.pointerId);
     const state = this.viewState.get();
@@ -305,9 +267,9 @@ export class CanvasViewport {
       startClient: { x: ev.clientX, y: ev.clientY },
       startPan: { ...state.pan },
     };
-  }
+  };
 
-  private handlePointerMove(ev: PointerEvent): void {
+  private handlePointerMove = (ev: PointerEvent): void => {
     if (!this.dragging || ev.pointerId !== this.dragging.pointerId) return;
     ev.preventDefault();
     const state = this.viewState.get();
@@ -319,9 +281,9 @@ export class CanvasViewport {
         y: this.dragging.startPan.y + dy,
       },
     });
-  }
+  };
 
-  private handlePointerUp(ev: PointerEvent): void {
+  private handlePointerUp = (ev: PointerEvent): void => {
     if (!this.dragging || ev.pointerId !== this.dragging.pointerId) return;
     try {
       this.svg.releasePointerCapture(ev.pointerId);
@@ -329,25 +291,7 @@ export class CanvasViewport {
       // Capture may have already been released — ignore.
     }
     this.dragging = null;
-  }
-
-  private handleKeyDown(ev: KeyboardEvent): void {
-    // Don't grab Space while the user is typing into an input.
-    const tag = (ev.target as HTMLElement | null)?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (ev.code === "Space" && !ev.repeat) {
-      this.spaceHeld = true;
-      // Update cursor as a small affordance that "drag is now pan".
-      this.svg.style.cursor = "grab";
-    }
-  }
-
-  private handleKeyUp(ev: KeyboardEvent): void {
-    if (ev.code === "Space") {
-      this.spaceHeld = false;
-      this.svg.style.cursor = "";
-    }
-  }
+  };
 
   /* ------------------------------------------------------------------------ */
   /* Math                                                                     */
@@ -383,7 +327,7 @@ export class CanvasViewport {
     clientX: number,
     clientY: number,
   ): void {
-    const scenePoint = this.clientToScene(clientX, clientY);
+    const scenePoint = clientToScene(this.groups[0]!, clientX, clientY);
     const oldZoom = state.zoom;
     const newZoom = clampZoom(oldZoom * factor);
     if (newZoom === oldZoom) return;
@@ -395,23 +339,6 @@ export class CanvasViewport {
         y: k * state.pan.y + scenePoint.y * (k - 1),
       },
     });
-  }
-
-  /**
-   * Converts client (screen) coordinates into SCENE coordinates by inverting
-   * the live screen CTM of one of our transformed groups. This is the same
-   * conversion every consumer should use to talk in scene space.
-   */
-  private clientToScene(clientX: number, clientY: number): Point {
-    const group = this.groups[0];
-    if (!group) return { x: 0, y: 0 };
-    const ctm = group.getScreenCTM();
-    if (!ctm) return { x: 0, y: 0 };
-    const pt = this.svg.createSVGPoint();
-    pt.x = clientX;
-    pt.y = clientY;
-    const local = pt.matrixTransform(ctm.inverse());
-    return { x: local.x, y: local.y };
   }
 
   /** Writes zoom/pan as a single transform on every managed group. */

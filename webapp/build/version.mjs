@@ -5,6 +5,10 @@
  * the build scripts read it here to stamp `?v=<version>` cache-busting query
  * strings onto the css/js URLs — so releasing a new version makes browsers
  * re-fetch the libraries instead of serving stale cache.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import { readFileSync } from "node:fs";

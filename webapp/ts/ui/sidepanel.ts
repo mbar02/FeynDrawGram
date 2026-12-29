@@ -1,25 +1,23 @@
 /* =============================================================================
  * ui/sidepanel.ts — Side panel (properties + layers)
  * -----------------------------------------------------------------------------
- * For now it handles:
- *   - showing/hiding the overlay panel (data-panel-open on the shell);
- *   - collapsing the sections (headers with data-section-toggle).
- * Populating properties and layers will come with the data engine.
+ * Shows/hides the overlay panel (data-panel-open on the shell). Its sections are
+ * managed by SidePanelLayout.
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 export class SidePanel {
   constructor(
     private readonly app: HTMLElement,
-    private readonly panel: HTMLElement,
     private readonly toggleButton: HTMLButtonElement,
   ) {
     this.toggleButton.addEventListener("click", this.toggle);
 
-    // Collapse/expand individual panel sections.
-    this.panel.addEventListener("click", this.handleSectionToggle);
-
-    // Show this menu by default
-    this.app.dataset.panelOpen = String(true);
+    // Shown by default
+    this.setOpen(true);
   }
 
   /** True if the panel is open. */
@@ -28,24 +26,10 @@ export class SidePanel {
   }
 
   /** Opens or closes the panel. */
-  toggle = (): void => {
-    const next = !this.isOpen;
-    this.app.dataset.panelOpen = String(next);
-    this.toggleButton.setAttribute("aria-pressed", String(next));
-  };
+  toggle = (): void => this.setOpen(!this.isOpen);
 
-  /** Collapses/expands a section by clicking its header. */
-  private handleSectionToggle = (ev: MouseEvent): void => {
-    const header = (ev.target as HTMLElement).closest<HTMLElement>(
-      "[data-section-toggle]",
-    );
-    if (!header) return;
-    const section = header.parentElement;
-    const body = section?.querySelector<HTMLElement>(
-      ".fdg-panel-section__body",
-    );
-    if (!body) return;
-    const collapsed = body.hidden;
-    body.hidden = !collapsed;
-  };
+  setOpen(open: boolean): void {
+    this.app.dataset.panelOpen = String(open);
+    this.toggleButton.setAttribute("aria-pressed", String(open));
+  }
 }

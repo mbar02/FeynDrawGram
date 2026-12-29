@@ -3,11 +3,18 @@
 # -----------------------------------------------------------------------------
 # This crate is the SINGLE SOURCE OF TRUTH for the document model (node, edge,
 # text, path and their value types) and the domain logic (scene, selection,
-# later: geometry + LaTeX/Typst export). The TypeScript UI derives its types
-# from here via tsify, so the model is defined exactly once.
+# undo/redo, edge geometry). The TypeScript UI derives its types from here via
+# tsify, so the model is defined exactly once.
 #
-# Build to WASM with wasm-pack (see webapp/package.json "build:wasm"):
-#   wasm-pack build engine --target web --out-dir ../wasm
+# Build to WASM, from webapp/. Do not publish the output of a bare `wasm-pack`:
+# it contains local paths (see build/wasm.mjs).
+#   npm run build:wasm
+# Tests of the history (native, no browser needed):
+#   cargo test
+#
+# Copyright (C) 2026 Martino Barbieri
+# Authors: Martino Barbieri, Luigi de Gennaro
+# SPDX-License-Identifier: GPL-3.0-or-later
 # =============================================================================
 
 [package]
@@ -15,11 +22,11 @@ name = "feyndrawgram-engine"
 version = "0.1.0"
 edition = "2021"
 description = "FeynDrawGram drawing engine (model + domain logic), compiled to WASM."
-license = "MIT"
+license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
-# cdylib: required to produce a WASM module. rlib: lets us add native unit tests.
+# cdylib: required to produce a WASM module. rlib: for the native unit tests.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

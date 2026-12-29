@@ -6,6 +6,10 @@
      with the menubar/toolbar/dropdown markup (generated from ts/core/menus.ts
      and config/menu.yaml), and writes the result to index.html — which is a
      BUILD ARTIFACT (gitignored): edit THIS file, never index.html.
+
+     Copyright (C) 2026 Martino Barbieri
+     Authors: Martino Barbieri, Luigi de Gennaro
+     SPDX-License-Identifier: GPL-3.0-or-later
      ========================================================================= -->
 <html lang="en" data-theme="system">
   <head>
@@ -13,28 +17,41 @@
     <meta charset="UTF-8" />
 		<meta name="keywords" content="feyndrawgram, feynman, diagram, diagrams, diagramma, qft, draw, latex, typst, tikz, cetz, svg, vectorial, cosmological, correlator">
 		<meta name="description" content="Modern web app for creating LaTeX and Typst code from Feynman diagrams.">
-		<meta name="author" content="Martino Barbieri, Luigi de Gennaro">
+		<meta name="author" content="Martino Barbieri, Luigi de Gennaro, Claude (Anthropic's AI model)">
     <meta name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
 		<link rel="canonical" href="https://mbarbieri.it/feyndrawgram/">
 		<link rel="stylesheet" href="css/main.css">
     <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
-		<noscript><link rel="stylesheet" href="assets/css/noscript.css"></noscript>
-		<!-- Google tag (gtag.js) -->
-		<!--script async="" src="https://www.googletagmanager.com/gtag/js?id=G-V8CDSFE6TV"></script>
+		<!-- MathJax (vendored, Apache-2.0) — renders `mathJax`-mode text labels.
+		     The config MUST be set before tex-svg.js loads. `fontCache: "none"`
+		     inlines glyph paths so each produced <svg> is self-contained (needed
+		     for cloning labels into standalone image/PDF exports). We call
+		     MathJax.tex2svg directly, so page auto-typesetting stays off.
+		     `paths.fonts` keeps the fonts local (default: a CDN); without
+		     `linebreaks.inline: false` a formula is split into several <svg>;
+		     `enrich: false` turns off the speech features, which we don't ship. -->
 		<script>
-			window.dataLayer = window.dataLayer || [];
-			function gtag(){dataLayer.push(arguments);}
-			gtag('js', new Date());
-			gtag('config', 'G-V8CDSFE6TV');
-		</script-->
+			window.MathJax = {
+				loader: { paths: { fonts: "[mathjax]/fonts" } },
+				svg: { fontCache: "none", linebreaks: { inline: false } },
+				options: { enableMenu: false, menuOptions: { settings: { enrich: false } } },
+				startup: { typeset: false }
+			};
+		</script>
+		<script defer src="vendor/mathjax/tex-svg.js"></script>
+		<!-- GoatCounter: visit statistics without cookies. It ignores localhost and
+		     file://. What it collects is described in Help > About (PRIVACY_TEXT
+		     in ts/ui/actions.ts): keep the two in step. -->
+		<script data-goatcounter="https://mbarbieri.goatcounter.com/count"
+		        async src="https://gc.zgo.at/count.js"></script>
 	</head>
 
 <body>
   <div class="fdg-app" id="fdg-app" data-panel-open="false">
 
     <!-- ============================ MENUBAR ============================ *
-         Thin linux-style top bar. The entries (File, Edit, Theme, Help) are
+         Thin top bar. The entries (File, Edit, View, Theme, Help) are
          injected between the markers below by build/codegen.mjs when it
          generates index.html from this template. They are STATIC HTML: the
          browser sees them on load and ts/ui/menubar.ts only attaches
@@ -63,6 +80,12 @@
 
       <span class="fdg-toolbar__spacer" data-keep></span>
 
+      <!-- Editor mode switch (behavior in ts/ui/editor-mode.ts) — kept -->
+      <div class="fdg-mode-switch" id="fdg-mode-switch" data-keep role="group" aria-label="Editor mode">
+        <button type="button" data-mode="quick" title="Presets only; double-click an object to edit its properties">Quick</button>
+        <button type="button" data-mode="advanced" title="All properties and view options">Advanced</button>
+      </div>
+
       <!-- Panel toggle (show/hide the floating panel) — kept, not generated -->
       <button class="fdg-tool" id="fdg-panel-toggle" data-keep aria-pressed="false" title="Show/hide panel">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -80,7 +103,7 @@
       <!--
         Drawing area. The empty <g id="fdg-scene"> is populated at runtime by
         the SvgRenderer (ts/ui/svg-renderer.ts), which subscribes to the WASM
-        Scene's events and draws one SVG node per scene object.
+        Scene's events; ts/ui/render/ draws one SVG node per scene object.
       -->
       <svg class="fdg-canvas__svg" id="fdg-svg"
            viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet"
@@ -129,7 +152,7 @@
         <!-- Section 2: properties of the selected object -->
         <section class="fdg-panel-section" id="fdg-properties-section">
           <div class="fdg-panel-section__header" data-section-toggle>
-            <span>Properties</span>
+            <span id="fdg-properties-title">Properties</span>
           </div>
           <!-- Populated at runtime by ts/ui/propertypanel.ts -->
           <div class="fdg-panel-section__body" id="fdg-properties"></div>

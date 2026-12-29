@@ -24,6 +24,10 @@
  *   #3f7fbf -> --fdg-ic-blue            (accent blue, value kept)
  *   #0000ff -> --fdg-ic-info            (info-badge blue, value kept)
  *   #00bfff -> --fdg-ic-lens            (magnifier lens, value + alpha kept)
+ *
+ * Copyright (C) 2026 Martino Barbieri
+ * Authors: Martino Barbieri, Luigi de Gennaro
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
