@@ -25,7 +25,7 @@
  *   #0000ff -> --fdg-ic-info            (info-badge blue, value kept)
  *   #00bfff -> --fdg-ic-lens            (magnifier lens, value + alpha kept)
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

@@ -14,7 +14,7 @@
  * token passed to `unsubscribe(token)` removes that listener. This lets the
  * UI cleanly drop listeners (e.g. when a component unmounts).
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
@@ -35,16 +35,16 @@ use wasm_bindgen::JsValue;
     }
 ")]
 extern "C" {
-    fn fdg_dispatch_event(cb: &Function, ev: &JsValue);
+  fn fdg_dispatch_event(cb: &Function, ev: &JsValue);
 }
 
 /// What kind of change happened to a scene object.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum SceneEventKind {
-    Added,
-    Removed,
-    Updated,
+  Added,
+  Removed,
+  Updated,
 }
 
 /// A single scene-mutation event.
@@ -52,8 +52,8 @@ pub enum SceneEventKind {
 #[tsify(into_wasm_abi)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneEvent {
-    pub kind: SceneEventKind,
-    pub id: String,
+  pub kind: SceneEventKind,
+  pub id: String,
 }
 
 /// Holds the live subscribers. Each entry pairs a stable token with the JS
@@ -61,58 +61,61 @@ pub struct SceneEvent {
 /// notify helper.
 #[derive(Default)]
 pub struct Subscribers {
-    next_token: u32,
-    entries: Vec<(u32, Function)>,
+  next_token: u32,
+  entries: Vec<(u32, Function)>,
 }
 
 impl Subscribers {
-    /// Registers a callback and returns its token for later removal.
-    pub fn add(&mut self, callback: Function) -> u32 {
-        let token = self.next_token;
-        self.next_token = self.next_token.wrapping_add(1);
-        self.entries.push((token, callback));
-        token
-    }
+  /// Registers a callback and returns its token for later removal.
+  pub fn add(&mut self, callback: Function) -> u32 {
+    let token = self.next_token;
+    self.next_token = self.next_token.wrapping_add(1);
+    self.entries.push((token, callback));
+    token
+  }
 
-    /// Removes the callback registered with this token, if any.
-    pub fn remove(&mut self, token: u32) {
-        self.entries.retain(|(t, _)| *t != token);
-    }
+  /// Removes the callback registered with this token, if any.
+  pub fn remove(&mut self, token: u32) {
+    self.entries.retain(|(t, _)| *t != token);
+  }
 
-    /// Sends an event to every current subscriber. Each delivery is deferred
-    /// (queueMicrotask in JS — see `fdg_dispatch_event` above) so listeners
-    /// run AFTER the current Rust mutation returns and the &mut self borrow
-    /// is released; otherwise a listener calling Scene methods would alias
-    /// the in-flight borrow and wasm-bindgen would throw "recursive use of
-    /// an object".
-    pub fn notify(&self, event: SceneEvent) {
-        if self.entries.is_empty() {
-            return;
-        }
-        let payload: JsValue = match serde_wasm_bindgen::to_value(&event) {
-            Ok(v) => v,
-            Err(_) => return,
-        };
-        for (_, cb) in &self.entries {
-            fdg_dispatch_event(cb, &payload);
-        }
+  /// Sends an event to every current subscriber. Each delivery is deferred
+  /// (queueMicrotask in JS — see `fdg_dispatch_event` above) so listeners
+  /// run AFTER the current Rust mutation returns and the &mut self borrow
+  /// is released; otherwise a listener calling Scene methods would alias
+  /// the in-flight borrow and wasm-bindgen would throw "recursive use of
+  /// an object".
+  pub fn notify(&self, event: SceneEvent) {
+    if self.entries.is_empty() {
+      return;
     }
+    let payload: JsValue = match serde_wasm_bindgen::to_value(&event) {
+      Ok(v) => v,
+      Err(_) => return,
+    };
+    for (_, cb) in &self.entries {
+      fdg_dispatch_event(cb, &payload);
+    }
+  }
 }
 
 /// Convenience constructors for the three event kinds, so call sites read as
 /// `events::added(id)` instead of constructing the struct literal each time.
 pub fn added(id: impl Into<String>) -> SceneEvent {
-    event(SceneEventKind::Added, id)
+  event(SceneEventKind::Added, id)
 }
 
 pub fn removed(id: impl Into<String>) -> SceneEvent {
-    event(SceneEventKind::Removed, id)
+  event(SceneEventKind::Removed, id)
 }
 
 pub fn updated(id: impl Into<String>) -> SceneEvent {
-    event(SceneEventKind::Updated, id)
+  event(SceneEventKind::Updated, id)
 }
 
 fn event(kind: SceneEventKind, id: impl Into<String>) -> SceneEvent {
-    SceneEvent { kind, id: id.into() }
+  SceneEvent {
+    kind,
+    id: id.into(),
+  }
 }

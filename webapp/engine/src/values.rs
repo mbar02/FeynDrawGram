@@ -10,7 +10,7 @@
  * Field naming: serde renames to camelCase so the JS side sees `dashLength`,
  * `phaseStart`, etc., matching JS conventions while Rust keeps snake_case.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
@@ -26,18 +26,18 @@ use tsify::Tsify;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 pub struct Color {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-    pub a: f64,
+  pub r: u8,
+  pub g: u8,
+  pub b: u8,
+  pub a: f64,
 }
 
 /// A point in canvas coordinates (the SVG's system).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 pub struct Point {
-    pub x: f64,
-    pub y: f64,
+  pub x: f64,
+  pub y: f64,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -49,41 +49,49 @@ pub struct Point {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum StrokeStyle {
-    Solid,
-    Dashed { length: f64 },
-    Dotted { length: f64 },
-    /// Alternating long/short dashes (TikZ "dash dot").
-    DashDot { length: f64 },
+  Solid,
+  Dashed {
+    length: f64,
+  },
+  Dotted {
+    length: f64,
+  },
+  /// Alternating long/short dashes (TikZ "dash dot").
+  DashDot {
+    length: f64,
+  },
 }
 
 /// The shape of a line's END CAPS. Maps 1:1 onto SVG `stroke-linecap`:
 ///   - `Round`  → "round"  (default): a half-disc beyond each endpoint;
 ///   - `Square` → "square" (wide): a half-square projecting beyond the endpoint;
 ///   - `Butt`   → "butt"   (short/flat): the stroke ends exactly at the endpoint.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify, Default)]
+#[derive(
+  Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify, Default,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum LineCap {
-    #[default]
-    Round,
-    Square,
-    Butt,
+  #[default]
+  Round,
+  Square,
+  Butt,
 }
 
 /// A stroke. `None` means no outline is drawn at all.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Stroke {
-    None,
-    #[serde(rename_all = "camelCase")]
-    Line {
-        width: f64,
-        style: StrokeStyle,
-        color: Color,
-        /// End-cap shape. `#[serde(default)]` keeps pre-cap saved scenes
-        /// loadable (they deserialize to `LineCap::Round`).
-        #[serde(default)]
-        cap: LineCap,
-    },
+  None,
+  #[serde(rename_all = "camelCase")]
+  Line {
+    width: f64,
+    style: StrokeStyle,
+    color: Color,
+    /// End-cap shape. `#[serde(default)]` keeps pre-cap saved scenes
+    /// loadable (they deserialize to `LineCap::Round`).
+    #[serde(default)]
+    cap: LineCap,
+  },
 }
 
 /* -------------------------------------------------------------------------- */
@@ -94,24 +102,24 @@ pub enum Stroke {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum PatternKind {
-    Checkerboard,
-    Dots,
-    /// One family of parallel lines (hatching).
-    Lines,
-    /// Two crossing families of parallel lines (a mesh of X shapes).
-    Crosshatch,
+  Checkerboard,
+  Dots,
+  /// One family of parallel lines (hatching).
+  Lines,
+  /// Two crossing families of parallel lines (a mesh of X shapes).
+  Crosshatch,
 }
 
 /// A repeating fill. The background shows between the decorations.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct Pattern {
-    pub kind: PatternKind,
-    pub background: Color,
-    pub color: Color,
-    pub size: f64,
-    pub spacing: f64,
-    pub angle: f64,
+  pub kind: PatternKind,
+  pub background: Color,
+  pub color: Color,
+  pub size: f64,
+  pub spacing: f64,
+  pub angle: f64,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -122,9 +130,9 @@ pub struct Pattern {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Filling {
-    None,
-    Color { color: Color },
-    Pattern { pattern: Pattern },
+  None,
+  Color { color: Color },
+  Pattern { pattern: Pattern },
 }
 
 /* -------------------------------------------------------------------------- */
@@ -148,43 +156,43 @@ pub enum Filling {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GlyphShape {
-    /// Filled / outlined ellipse with half-axes `rx`, `ry`. Use rx == ry for
-    /// a circle.
-    Ellipse { rx: f64, ry: f64 },
-    /// Two diagonal strokes inside an invisible bounding rectangle of size
-    /// `width × height` (origin at the bbox center).
-    Otimes { width: f64, height: f64 },
-    /// Vertical + horizontal strokes inside an invisible bounding rectangle
-    /// of size `width × height`. (Visually the "+ inscribed in a circle".)
-    Ocross { width: f64, height: f64 },
-    /// A circle with a solid dot at its center (⊙). Same width/height config as
-    /// Otimes/Ocross; the renderer fills the center dot with the stroke color so
-    /// it reads as a clear dot regardless of the glyph fill. `dot_radius` is the
-    /// dot's radius in points — always CIRCULAR (independent of width/height),
-    /// user-chosen. `#[serde(default)]` keeps pre-field files loading (missing →
-    /// `default_odot_dot_radius`). The variant-level `rename_all` is needed
-    /// because the enum-level one renames only the variant tags, not the
-    /// fields: without it the key would be `dot_radius` instead of `dotRadius`.
-    #[serde(rename_all = "camelCase")]
-    Odot {
-        width: f64,
-        height: f64,
-        #[serde(default = "default_odot_dot_radius")]
-        dot_radius: f64,
-    },
-    /// Two diagonals only — no surrounding circle/box, just the X.
-    Cross { width: f64, height: f64 },
-    /// Filled / outlined rectangle of size `width × height`.
-    Box { width: f64, height: f64 },
-    /// A box with a cross inside.
-    Boxcross { width: f64, height: f64 },
-    /// Triangle pointing along the +x axis, with footprint `width × height`.
-    Arrow { width: f64, height: f64 },
+  /// Filled / outlined ellipse with half-axes `rx`, `ry`. Use rx == ry for
+  /// a circle.
+  Ellipse { rx: f64, ry: f64 },
+  /// Two diagonal strokes inside an invisible bounding rectangle of size
+  /// `width × height` (origin at the bbox center).
+  Otimes { width: f64, height: f64 },
+  /// Vertical + horizontal strokes inside an invisible bounding rectangle
+  /// of size `width × height`. (Visually the "+ inscribed in a circle".)
+  Ocross { width: f64, height: f64 },
+  /// A circle with a solid dot at its center (⊙). Same width/height config as
+  /// Otimes/Ocross; the renderer fills the center dot with the stroke color so
+  /// it reads as a clear dot regardless of the glyph fill. `dot_radius` is the
+  /// dot's radius in points — always CIRCULAR (independent of width/height),
+  /// user-chosen. `#[serde(default)]` keeps pre-field files loading (missing →
+  /// `default_odot_dot_radius`). The variant-level `rename_all` is needed
+  /// because the enum-level one renames only the variant tags, not the
+  /// fields: without it the key would be `dot_radius` instead of `dotRadius`.
+  #[serde(rename_all = "camelCase")]
+  Odot {
+    width: f64,
+    height: f64,
+    #[serde(default = "default_odot_dot_radius")]
+    dot_radius: f64,
+  },
+  /// Two diagonals only — no surrounding circle/box, just the X.
+  Cross { width: f64, height: f64 },
+  /// Filled / outlined rectangle of size `width × height`.
+  Box { width: f64, height: f64 },
+  /// A box with a cross inside.
+  Boxcross { width: f64, height: f64 },
+  /// Triangle pointing along the +x axis, with footprint `width × height`.
+  Arrow { width: f64, height: f64 },
 }
 
 /// Serde/render default for `GlyphShape::Odot::dot_radius` (points).
 fn default_odot_dot_radius() -> f64 {
-    1.0
+  1.0
 }
 
 /* -------------------------------------------------------------------------- */
@@ -196,22 +204,22 @@ fn default_odot_dot_radius() -> f64 {
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LineType {
-    Straight,
-    #[serde(rename_all = "camelCase")]
-    Wavy {
-        amplitude: f64,
-        phase_start: f64,
-        phase_end: f64,
-        wavelength: f64,
-    },
-    #[serde(rename_all = "camelCase")]
-    Springy {
-        amplitude_x: f64,
-        amplitude_y: f64,
-        phase_start: f64,
-        phase_end: f64,
-        wavelength: f64,
-    },
+  Straight,
+  #[serde(rename_all = "camelCase")]
+  Wavy {
+    amplitude: f64,
+    phase_start: f64,
+    phase_end: f64,
+    wavelength: f64,
+  },
+  #[serde(rename_all = "camelCase")]
+  Springy {
+    amplitude_x: f64,
+    amplitude_y: f64,
+    phase_start: f64,
+    phase_end: f64,
+    wavelength: f64,
+  },
 }
 
 /* -------------------------------------------------------------------------- */
@@ -241,10 +249,10 @@ pub enum LineType {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct Tangent {
-    /// Direction of the tangent, in degrees from the +x axis.
-    pub angle: f64,
-    /// Length of the tangent vector (the "strength" of the curve).
-    pub length: f64,
+  /// Direction of the tangent, in degrees from the +x axis.
+  pub angle: f64,
+  /// Length of the tangent vector (the "strength" of the curve).
+  pub length: f64,
 }
 
 /// How an edge curves between its endpoints. Arc is the default; Bezier is an
@@ -253,16 +261,16 @@ pub struct Tangent {
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Curvature {
-    /// Circular arc. `sagitta` is the signed perpendicular distance from the
-    /// chord's midpoint to the arc; 0 means a straight segment. The full-circle
-    /// (loop) orientation lives on `Edge::angle`, not here.
-    Arc { sagitta: f64 },
-    /// Cubic Bezier driven by the tangents at the two endpoints.
-    #[serde(rename_all = "camelCase")]
-    Bezier {
-        start_tangent: Tangent,
-        end_tangent: Tangent,
-    },
+  /// Circular arc. `sagitta` is the signed perpendicular distance from the
+  /// chord's midpoint to the arc; 0 means a straight segment. The full-circle
+  /// (loop) orientation lives on `Edge::angle`, not here.
+  Arc { sagitta: f64 },
+  /// Cubic Bezier driven by the tangents at the two endpoints.
+  #[serde(rename_all = "camelCase")]
+  Bezier {
+    start_tangent: Tangent,
+    end_tangent: Tangent,
+  },
 }
 
 /* -------------------------------------------------------------------------- */
@@ -273,8 +281,8 @@ pub enum Curvature {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Multiplicity {
-    Single,
-    Double { spacing: f64 },
+  Single,
+  Double { spacing: f64 },
 }
 
 /* -------------------------------------------------------------------------- */
@@ -291,9 +299,9 @@ pub enum Multiplicity {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct Glyph {
-    pub shape: GlyphShape,
-    pub stroke: Stroke,
-    pub filling: Filling,
+  pub shape: GlyphShape,
+  pub stroke: Stroke,
+  pub filling: Filling,
 }
 
 /// A glyph pinned onto an edge: it carries the shared visual base (flattened so
@@ -305,20 +313,20 @@ pub struct Glyph {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct CurveMarker {
-    #[serde(flatten)]
-    pub glyph: Glyph,
-    pub position: f64,
-    pub orient_to_tangent: bool,
-    pub angle_offset: f64,
-    /// Offset of the glyph from its on-curve anchor point. When
-    /// `orient_to_tangent` is true the shift axes rotate WITH the curve tangent
-    /// (x along the tangent, y along the normal); otherwise they are the
-    /// standard scene axes. `#[serde(default)]` keeps pre-shift files loading
-    /// (a missing value deserializes to 0.0).
-    #[serde(default)]
-    pub shift_x: f64,
-    #[serde(default)]
-    pub shift_y: f64,
+  #[serde(flatten)]
+  pub glyph: Glyph,
+  pub position: f64,
+  pub orient_to_tangent: bool,
+  pub angle_offset: f64,
+  /// Offset of the glyph from its on-curve anchor point. When
+  /// `orient_to_tangent` is true the shift axes rotate WITH the curve tangent
+  /// (x along the tangent, y along the normal); otherwise they are the
+  /// standard scene axes. `#[serde(default)]` keeps pre-shift files loading
+  /// (a missing value deserializes to 0.0).
+  #[serde(default)]
+  pub shift_x: f64,
+  #[serde(default)]
+  pub shift_y: f64,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -344,6 +352,6 @@ pub struct CurveMarker {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeRef {
-    pub id: String,
-    pub reversed: bool,
+  pub id: String,
+  pub reversed: bool,
 }

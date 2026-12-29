@@ -15,7 +15,7 @@
  * Shared by the handle overlay (`handles/overlay.ts`) and the snap target
  * builder (`snap/targets.ts`) so the two stay in lock-step.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

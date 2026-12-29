@@ -20,7 +20,7 @@
  * edits a field or picks a preset in the panel). Both corners go through the
  * snap engine (CanvasInput.toScene). Pointer capture is taken on press.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

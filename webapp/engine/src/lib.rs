@@ -13,7 +13,7 @@
  * No drawing or DOM code lives here: the engine owns the MODEL and the DOMAIN
  * logic; the TypeScript UI renders, handles input and exports.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

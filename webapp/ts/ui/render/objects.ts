@@ -6,7 +6,7 @@
  * and box selection find the object. Visible geometry is transparent to the
  * pointer and an invisible hit element of the right shape catches the clicks.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

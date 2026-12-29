@@ -8,7 +8,7 @@
  *   - there are no handlers for keys that no menu uses.
  * This removes the "stringly-typed, missing at runtime" failure mode.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
@@ -174,7 +174,7 @@ const ABOUT_TEXT = [
     '#href("https://github.com/mbar02/FeynDrawGram/issues","GitHub").',
   'By #href("https://mbarbieri.it","Martino Barbieri") ' +
     "and Luigi de Gennaro.",
-  "Copyright (C) 2026 Martino Barbieri. Free software, released under the " +
+  "Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro. Free software, released under the " +
     '#href("./LICENSE","GNU General Public License"), version 3 or later. ' +
     '#href("./vendor/rust/LICENSES.txt","Third-party licenses").',
 ];

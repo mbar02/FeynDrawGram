@@ -52,7 +52,7 @@ Martino Barbieri, Luigi de Gennaro.
 
 ## License
 
-Copyright (C) 2026 Martino Barbieri.
+Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro.
 
 This work may be distributed and/or modified under the terms of the GNU General
 Public License, either version 3 of the License or (at your option) any later

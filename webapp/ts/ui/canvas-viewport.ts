@@ -20,7 +20,7 @@
  * that needs scene coordinates (tools, statusbar) goes through
  * `sceneGroup.getScreenCTM()`, which already includes the transform.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

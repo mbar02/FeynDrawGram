@@ -18,7 +18,7 @@
  * in handles/edge-drag.ts and are unaffected — they constrain the
  * already-snapped cursor, so excluding self-snap only makes that cursor cleaner.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

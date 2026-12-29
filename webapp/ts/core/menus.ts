@@ -12,7 +12,7 @@
  * Functions do NOT live here (this is data the codegen reads): an entry names
  * its action via a key, resolved to a real function in ts/ui/actions.ts.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

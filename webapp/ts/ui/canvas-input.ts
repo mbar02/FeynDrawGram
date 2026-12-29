@@ -22,7 +22,7 @@
  * Adding a tool means writing one ToolHandler and registering it. The shared
  * plumbing lives here so each handler stays focused on tool-specific logic.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

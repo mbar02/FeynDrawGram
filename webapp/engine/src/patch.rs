@@ -12,7 +12,7 @@
  * Adding an editable field takes two lines here: one in the struct, one in its
  * `patch_ops!` list. Forgetting the second is a compile error.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
@@ -20,10 +20,12 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use crate::objects::{AlignX, AlignY, Edge, Node, PathObject, SceneObject, Text, TextMode};
+use crate::objects::{
+  AlignX, AlignY, Edge, Node, PathObject, SceneObject, Text, TextMode,
+};
 use crate::values::{
-    Color, CurveMarker, Curvature, EdgeRef, Filling, GlyphShape, LineType, Multiplicity, Point,
-    Stroke,
+  Color, Curvature, CurveMarker, EdgeRef, Filling, GlyphShape, LineType,
+  Multiplicity, Point, Stroke,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -42,53 +44,53 @@ use crate::values::{
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct NodePatch {
-    pub visible: Option<bool>,
-    pub shape: Option<GlyphShape>,
-    pub stroke: Option<Stroke>,
-    pub filling: Option<Filling>,
-    pub center: Option<Point>,
-    pub direction: Option<f64>,
+  pub visible: Option<bool>,
+  pub shape: Option<GlyphShape>,
+  pub stroke: Option<Stroke>,
+  pub filling: Option<Filling>,
+  pub center: Option<Point>,
+  pub direction: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct EdgePatch {
-    pub visible: Option<bool>,
-    pub start: Option<Point>,
-    pub end: Option<Point>,
-    pub curvature: Option<Curvature>,
-    /// Loop rotation / chord-orientation backup (see `Edge::angle`). Rarely set
-    /// by callers: the engine refreshes it from the geometry, except for a
-    /// CLOSED loop where an explicit value (e.g. v1 import) is kept.
-    pub angle: Option<f64>,
-    pub stroke: Option<Stroke>,
-    pub line_type: Option<LineType>,
-    pub multiplicity: Option<Multiplicity>,
-    pub markers: Option<Vec<CurveMarker>>,
+  pub visible: Option<bool>,
+  pub start: Option<Point>,
+  pub end: Option<Point>,
+  pub curvature: Option<Curvature>,
+  /// Loop rotation / chord-orientation backup (see `Edge::angle`). Rarely set
+  /// by callers: the engine refreshes it from the geometry, except for a
+  /// CLOSED loop where an explicit value (e.g. v1 import) is kept.
+  pub angle: Option<f64>,
+  pub stroke: Option<Stroke>,
+  pub line_type: Option<LineType>,
+  pub multiplicity: Option<Multiplicity>,
+  pub markers: Option<Vec<CurveMarker>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TextPatch {
-    pub visible: Option<bool>,
-    pub position: Option<Point>,
-    pub align_x: Option<AlignX>,
-    pub align_y: Option<AlignY>,
-    pub content: Option<String>,
-    pub mode: Option<TextMode>,
-    pub font_size: Option<f64>,
-    pub color: Option<Color>,
+  pub visible: Option<bool>,
+  pub position: Option<Point>,
+  pub align_x: Option<AlignX>,
+  pub align_y: Option<AlignY>,
+  pub content: Option<String>,
+  pub mode: Option<TextMode>,
+  pub font_size: Option<f64>,
+  pub color: Option<Color>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Tsify)]
 #[tsify(into_wasm_abi, from_wasm_abi)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PathPatch {
-    pub visible: Option<bool>,
-    pub edges: Option<Vec<EdgeRef>>,
-    pub filling: Option<Filling>,
+  pub visible: Option<bool>,
+  pub edges: Option<Vec<EdgeRef>>,
+  pub filling: Option<Filling>,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -187,94 +189,106 @@ patch_ops!(PathPatch for PathObject {
 /// patches) of DIFFERENT kinds is refused: it changes nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Patch {
-    Node(NodePatch),
-    Edge(EdgePatch),
-    Text(TextPatch),
-    Path(PathPatch),
+  Node(NodePatch),
+  Edge(EdgePatch),
+  Text(TextPatch),
+  Path(PathPatch),
 }
 
 /// Runs one operation on two patches of the same kind.
 macro_rules! same_kind {
-    ($left:expr, $right:expr, $op:ident) => {
-        match ($left, $right) {
-            (Patch::Node(a), Patch::Node(b)) => a.$op(b),
-            (Patch::Edge(a), Patch::Edge(b)) => a.$op(b),
-            (Patch::Text(a), Patch::Text(b)) => a.$op(b),
-            (Patch::Path(a), Patch::Path(b)) => a.$op(b),
-            _ => {}
-        }
-    };
+  ($left:expr, $right:expr, $op:ident) => {
+    match ($left, $right) {
+      (Patch::Node(a), Patch::Node(b)) => a.$op(b),
+      (Patch::Edge(a), Patch::Edge(b)) => a.$op(b),
+      (Patch::Text(a), Patch::Text(b)) => a.$op(b),
+      (Patch::Path(a), Patch::Path(b)) => a.$op(b),
+      _ => {}
+    }
+  };
 }
 
 impl Patch {
-    /// The object kind this patch targets (the same tag as `SceneObject`).
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Patch::Node(_) => "node",
-            Patch::Edge(_) => "edge",
-            Patch::Text(_) => "text",
-            Patch::Path(_) => "path",
-        }
+  /// The object kind this patch targets (the same tag as `SceneObject`).
+  pub fn kind(&self) -> &'static str {
+    match self {
+      Patch::Node(_) => "node",
+      Patch::Edge(_) => "edge",
+      Patch::Text(_) => "text",
+      Patch::Path(_) => "path",
     }
+  }
 
-    /// The patch that shows or hides `object`, whatever its kind.
-    pub fn visibility(object: &SceneObject, visible: bool) -> Patch {
-        let visible = Some(visible);
-        match object {
-            SceneObject::Node(_) => Patch::Node(NodePatch { visible, ..Default::default() }),
-            SceneObject::Edge(_) => Patch::Edge(EdgePatch { visible, ..Default::default() }),
-            SceneObject::Text(_) => Patch::Text(TextPatch { visible, ..Default::default() }),
-            SceneObject::Path(_) => Patch::Path(PathPatch { visible, ..Default::default() }),
-        }
+  /// The patch that shows or hides `object`, whatever its kind.
+  pub fn visibility(object: &SceneObject, visible: bool) -> Patch {
+    let visible = Some(visible);
+    match object {
+      SceneObject::Node(_) => Patch::Node(NodePatch {
+        visible,
+        ..Default::default()
+      }),
+      SceneObject::Edge(_) => Patch::Edge(EdgePatch {
+        visible,
+        ..Default::default()
+      }),
+      SceneObject::Text(_) => Patch::Text(TextPatch {
+        visible,
+        ..Default::default()
+      }),
+      SceneObject::Path(_) => Patch::Path(PathPatch {
+        visible,
+        ..Default::default()
+      }),
     }
+  }
 
-    /// Writes the patch into `object`.
-    pub fn apply(self, object: &mut SceneObject) {
-        match (self, object) {
-            (Patch::Node(p), SceneObject::Node(o)) => p.apply(o),
-            (Patch::Edge(p), SceneObject::Edge(o)) => {
-                p.apply(o);
-                // After the fields, so that an explicit `angle` lands first and
-                // is then kept (closed loop) or recomputed (open edge).
-                o.refresh_angle();
-            }
-            (Patch::Text(p), SceneObject::Text(o)) => p.apply(o),
-            (Patch::Path(p), SceneObject::Path(o)) => p.apply(o),
-            _ => {}
-        }
+  /// Writes the patch into `object`.
+  pub fn apply(self, object: &mut SceneObject) {
+    match (self, object) {
+      (Patch::Node(p), SceneObject::Node(o)) => p.apply(o),
+      (Patch::Edge(p), SceneObject::Edge(o)) => {
+        p.apply(o);
+        // After the fields, so that an explicit `angle` lands first and
+        // is then kept (closed loop) or recomputed (open edge).
+        o.refresh_angle();
+      }
+      (Patch::Text(p), SceneObject::Text(o)) => p.apply(o),
+      (Patch::Path(p), SceneObject::Path(o)) => p.apply(o),
+      _ => {}
     }
+  }
 
-    /// The current values of the fields this patch sets: applied later, they
-    /// revert it. `None` when the object is of another kind.
-    pub fn capture(&self, object: &SceneObject) -> Option<Patch> {
-        match (self, object) {
-            (Patch::Node(p), SceneObject::Node(o)) => Some(Patch::Node(p.capture(o))),
-            (Patch::Edge(p), SceneObject::Edge(o)) => Some(Patch::Edge(p.capture(o))),
-            (Patch::Text(p), SceneObject::Text(o)) => Some(Patch::Text(p.capture(o))),
-            (Patch::Path(p), SceneObject::Path(o)) => Some(Patch::Path(p.capture(o))),
-            _ => None,
-        }
+  /// The current values of the fields this patch sets: applied later, they
+  /// revert it. `None` when the object is of another kind.
+  pub fn capture(&self, object: &SceneObject) -> Option<Patch> {
+    match (self, object) {
+      (Patch::Node(p), SceneObject::Node(o)) => Some(Patch::Node(p.capture(o))),
+      (Patch::Edge(p), SceneObject::Edge(o)) => Some(Patch::Edge(p.capture(o))),
+      (Patch::Text(p), SceneObject::Text(o)) => Some(Patch::Text(p.capture(o))),
+      (Patch::Path(p), SceneObject::Path(o)) => Some(Patch::Path(p.capture(o))),
+      _ => None,
     }
+  }
 
-    /// Adds to a patch that moves an edge's endpoints the `angle` the edge has
-    /// in `object`. The engine derives the angle of an OPEN edge, but a closed
-    /// loop keeps the last one as its rotation: without it in the history,
-    /// undoing or redoing a move that opens or closes a loop would turn it.
-    pub fn include_derived_angle(&mut self, object: &SceneObject) {
-        if let (Patch::Edge(patch), SceneObject::Edge(edge)) = (self, object) {
-            if patch.start.is_some() || patch.end.is_some() {
-                patch.angle = Some(edge.angle);
-            }
-        }
+  /// Adds to a patch that moves an edge's endpoints the `angle` the edge has
+  /// in `object`. The engine derives the angle of an OPEN edge, but a closed
+  /// loop keeps the last one as its rotation: without it in the history,
+  /// undoing or redoing a move that opens or closes a loop would turn it.
+  pub fn include_derived_angle(&mut self, object: &SceneObject) {
+    if let (Patch::Edge(patch), SceneObject::Edge(edge)) = (self, object) {
+      if patch.start.is_some() || patch.end.is_some() {
+        patch.angle = Some(edge.angle);
+      }
     }
+  }
 
-    /// Overrides with every field `next` sets.
-    pub fn merge(&mut self, next: Patch) {
-        same_kind!(self, next, merge)
-    }
+  /// Overrides with every field `next` sets.
+  pub fn merge(&mut self, next: Patch) {
+    same_kind!(self, next, merge)
+  }
 
-    /// Takes from `next` only the fields not set yet.
-    pub fn merge_absent(&mut self, next: Patch) {
-        same_kind!(self, next, merge_absent)
-    }
+  /// Takes from `next` only the fields not set yet.
+  pub fn merge_absent(&mut self, next: Patch) {
+    same_kind!(self, next, merge_absent)
+  }
 }

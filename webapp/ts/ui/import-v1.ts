@@ -35,7 +35,7 @@
  * v1 ids ("edge_1778…") are preserved; they can't collide with new "kind#N"
  * ids, so the id generator needs no special care.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

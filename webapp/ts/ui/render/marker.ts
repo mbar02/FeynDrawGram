@@ -5,7 +5,7 @@
  * decoration wraps around, neither the wiggle nor the chord. The snap engine
  * uses the same placement, so it lands exactly where a marker is drawn.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

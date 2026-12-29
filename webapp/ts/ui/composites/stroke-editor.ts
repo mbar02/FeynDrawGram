@@ -7,7 +7,7 @@
  * UI: top select picks the Stroke kind. When `line`, show width + style + a
  * length input (when the style requires one) + a ColorEditor.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

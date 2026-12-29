@@ -23,7 +23,7 @@ Martino Barbieri, Luigi de Gennaro
 
 ## License
 
-Copyright (C) 2026 Martino Barbieri. The web app, the Typst package and the
+Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro. The web app, the Typst package and the
 LaTeX package are free software, released under the GNU General Public License,
 version 3 or (at your option) any later version. See [LICENSE](LICENSE).
 

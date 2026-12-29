@@ -18,7 +18,7 @@
  * editor: the panel rebuilds the editor whenever the selection or the scene
  * meaningfully changes, so the available list stays fresh.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

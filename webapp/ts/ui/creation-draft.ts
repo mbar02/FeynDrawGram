@@ -27,7 +27,7 @@
  * refresh its preview. (The panel re-renders explicitly where needed, so it
  * does NOT subscribe — that avoids rebuilding a field while it's being edited.)
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

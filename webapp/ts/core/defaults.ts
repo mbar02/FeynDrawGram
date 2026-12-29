@@ -14,7 +14,7 @@
  * the line-type editor's "switch to this kind" seed; presets and the v1
  * importer reference the colors, the wave phase, and the stroke from here too.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

@@ -11,7 +11,7 @@
  * the previous dimensions when possible (ellipse rx/ry ↔ width/height of
  * the others) so the user doesn't lose the size they had set.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

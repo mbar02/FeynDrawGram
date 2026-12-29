@@ -24,7 +24,7 @@
  * Scene units are points (the A4 page is 595×842 = A4 at 72 dpi), so 1 unit =
  * 1 pt — used directly for the PDF page size.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

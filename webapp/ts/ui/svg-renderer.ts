@@ -7,7 +7,7 @@
  * Selected objects get the `fdg-selected` class, which CSS shows at half
  * opacity. Selection changes are not scene events, hence the second source.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

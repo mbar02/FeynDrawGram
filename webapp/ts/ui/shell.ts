@@ -6,7 +6,7 @@
  * function throws an explicit error if an expected node is missing: failing
  * early beats propagating `null` everywhere.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

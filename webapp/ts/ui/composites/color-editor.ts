@@ -25,7 +25,7 @@
  * is reopened for the next adjustment). The popover is positioned `fixed` and
  * appended to <body> so the panel's `overflow: hidden` can't clip it.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

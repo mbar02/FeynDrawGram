@@ -65,6 +65,6 @@ Martino Barbieri, Luigi de Gennaro.
 
 ## License
 
-Copyright (C) 2026 Martino Barbieri. Released under the GNU General Public
+Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro. Released under the GNU General Public
 License, version 3 or (at your option) any later version. See
 [LICENSE](LICENSE).

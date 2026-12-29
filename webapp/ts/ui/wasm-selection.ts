@@ -12,7 +12,7 @@
  * structs in webapp/engine/, so renaming a Rust field forces this file to
  * update (tsc error) the moment the engine is rebuilt.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

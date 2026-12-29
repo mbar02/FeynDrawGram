@@ -14,7 +14,7 @@
  * placeholder after a pick (the preset bar "apply" menu); otherwise the trigger
  * reflects the current value.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

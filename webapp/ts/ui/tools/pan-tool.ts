@@ -10,7 +10,7 @@
  * math (the transform is `scale(zoom) translate(pan)`, so a screen delta of
  * `d` px shifts `pan` by `d / zoom` scene units).
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

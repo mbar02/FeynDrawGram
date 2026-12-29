@@ -24,7 +24,7 @@
  * Notch / safe-area: instead of drawing under the notch, we SHRINK the visible
  * area by applying the safe-area insets as padding on the root container.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

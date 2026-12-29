@@ -15,7 +15,7 @@
  * css/js URLs in the generated index.html, so releasing a new version makes
  * every browser re-fetch the libraries instead of serving stale cache.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

@@ -20,7 +20,7 @@
  * Picking edges from the scene relies on the data-id attribute the renderer
  * stamps on every rendered element.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

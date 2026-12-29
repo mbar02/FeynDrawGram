@@ -5,7 +5,7 @@
  * properties live in the schema (ts/core/objects.ts). This file keeps only the
  * few cross-cutting UI types that do not belong to either.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

@@ -17,7 +17,7 @@
  * maps into snap targets. Adding a new kind of target (e.g. node bounding
  * box corners) means adding entries here, nothing in the engine itself.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

@@ -23,7 +23,7 @@
 #     icon: <string>       #   (opt.) icon name
 #   - separator: true      #   separator between tool groups
 #
-# Copyright (C) 2026 Martino Barbieri
+# Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
 # Authors: Martino Barbieri, Luigi de Gennaro
 # SPDX-License-Identifier: GPL-3.0-or-later
 # =============================================================================
@@ -59,4 +59,3 @@ toolbar:
     label: Text
     shortcut: "T"
     icon: text
-

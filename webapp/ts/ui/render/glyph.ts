@@ -9,7 +9,7 @@
  * invisible HIT twin on top of it, so a click lands only inside the real
  * outline and not in its bounding box.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

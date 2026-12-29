@@ -4,7 +4,7 @@
  * One styling for every modal: error/info messages, the text input/edit prompt,
  * and the About box. Sits above everything via the --fdg-z-modal token.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
@@ -52,7 +52,7 @@
   margin: 0;
   text-align: justify;
   text-justify: inter-word;
-  hyphens: auto; 
+  hyphens: auto;
   -webkit-hyphens: auto;
   -ms-hyphens: auto;
 }

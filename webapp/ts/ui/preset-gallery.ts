@@ -4,7 +4,7 @@
  * One tile per preset, grouped by object type. It only shows the presets and
  * reports the picked one: the property panel decides what a pick does.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

@@ -6,7 +6,7 @@
 //   * vertical hatching (85° to 95°) is drawn as solid lines. It came out dotted,
 //     because each line covered only 10% of its tile.
 //
-// Copyright (C) 2026 Martino Barbieri
+// Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
 // Authors: Martino Barbieri, Luigi de Gennaro
 // SPDX-License-Identifier: GPL-3.0-or-later
 

@@ -11,7 +11,7 @@
  * The "panel open" state is driven by .fdg-app[data-panel-open="true"]
  * (toggled in ts/ui/sidepanel.ts). Here we only define the visual skin.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
@@ -72,16 +72,16 @@
     display: flex; /* Use flexbox to center the content perfectly */
     justify-content: center;
     align-items: center;
-    
+
     position: fixed; /* Pin it to the viewport */
     top: 0;
     left: 0;
     width: 100vw; /* 100% of the viewport width */
     height: 100vh; /* 100% of the viewport height */
-    
+
     background-color: var(--fdg-color-bg);
 
-    z-index: 32767; 
+    z-index: 32767;
   }
 
   /* Some styling to make the warning box look nice (optional) */

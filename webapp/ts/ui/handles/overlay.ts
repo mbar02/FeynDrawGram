@@ -10,7 +10,7 @@
  * transformed group), with radius = HANDLE_R_PX / zoom so they appear as
  * a constant size in screen pixels regardless of zoom level.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

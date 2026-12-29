@@ -18,7 +18,7 @@
  * A selected Path carries no coordinates of its own, so it is expanded into
  * its member edges (deduped): transforming those moves the path outline.
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */

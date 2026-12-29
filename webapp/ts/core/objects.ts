@@ -15,7 +15,7 @@
  * Edges also carry markers along their curve: those are values inside an edge,
  * not objects, and have their own editor (ui/composites/markers-editor.ts).
  *
- * Copyright (C) 2026 Martino Barbieri
+ * Copyright (C) 2026 Martino Barbieri, Luigi de Gennaro
  * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
