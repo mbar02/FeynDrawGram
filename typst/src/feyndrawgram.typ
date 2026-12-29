@@ -14,7 +14,7 @@
 // Version 1 files are drawn by the old renderer, feyndrawgram-v1.typ.
 //
 // Copyright (C) 2026 Martino Barbieri
-// Authors: Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model)
+// Authors: Martino Barbieri, Luigi de Gennaro
 // SPDX-License-Identifier: GPL-3.0-or-later
 // =============================================================================
 

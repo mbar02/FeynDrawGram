@@ -19,11 +19,7 @@ For comments, suggestions, or bug reports, please [open an issue on GitHub](http
 
 ## Authors
 
-Martino Barbieri, Luigi de Gennaro and Claude, Anthropic's AI model.
-
-- Martino Barbieri: concept, design and code
-- Luigi de Gennaro: concept, documentation and beta testing
-- Claude: code and documentation, written with Martino Barbieri
+Martino Barbieri, Luigi de Gennaro
 
 ## License
 

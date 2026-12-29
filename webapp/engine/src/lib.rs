@@ -14,7 +14,7 @@
  * logic; the TypeScript UI renders, handles input and exports.
  *
  * Copyright (C) 2026 Martino Barbieri
- * Authors: Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model)
+ * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 
@@ -40,5 +40,5 @@ pub use values::*;
  */
 #[wasm_bindgen(start)]
 pub fn start() {
-    console_error_panic_hook::set_once();
+  console_error_panic_hook::set_once();
 }

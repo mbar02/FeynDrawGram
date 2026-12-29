@@ -9,7 +9,7 @@
 #show: doc.with(
   title: "FeynDrawGram",
   subtitle: "Manual of the web app",
-  authors: [Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model)],
+  authors: [Martino Barbieri and Luigi de Gennaro],
   rawauthors: ("Martino Barbieri", "Luigi de Gennaro"),
   date: [Version 2.0],
   description: "Manual of the FeynDrawGram web app",

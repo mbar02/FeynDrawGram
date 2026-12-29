@@ -172,8 +172,8 @@ const ABOUT_TEXT = [
   "If you spot a bug or want to propose an improvement, please feel free to " +
     "open an issue on " +
     '#href("https://github.com/mbar02/FeynDrawGram/issues","GitHub").',
-  'By #href("https://mbarbieri.it","Martino Barbieri"), ' +
-    "Luigi de Gennaro and Claude (Anthropic's AI model).",
+  'By #href("https://mbarbieri.it","Martino Barbieri") ' +
+    "and Luigi de Gennaro.",
   "Copyright (C) 2026 Martino Barbieri. Free software, released under the " +
     '#href("./LICENSE","GNU General Public License"), version 3 or later. ' +
     '#href("./vendor/rust/LICENSES.txt","Third-party licenses").',

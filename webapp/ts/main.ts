@@ -17,7 +17,7 @@
  * shell that talks to it through WasmSelectionModel.
  *
  * Copyright (C) 2026 Martino Barbieri
- * Authors: Martino Barbieri, Luigi de Gennaro and Claude (Anthropic's AI model)
+ * Authors: Martino Barbieri, Luigi de Gennaro
  * SPDX-License-Identifier: GPL-3.0-or-later
  * ========================================================================== */
 

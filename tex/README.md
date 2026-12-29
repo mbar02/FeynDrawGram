@@ -48,11 +48,7 @@ PGF/TikZ. No special fonts, no shell escape; platform independent.
 
 ## Authors
 
-Martino Barbieri, Luigi de Gennaro and Claude, Anthropic's AI model.
-
-- Martino Barbieri: concept, design and code
-- Luigi de Gennaro: concept, documentation and beta testing
-- Claude: code and documentation, written with Martino Barbieri
+Martino Barbieri, Luigi de Gennaro.
 
 ## License
 
